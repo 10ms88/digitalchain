@@ -1,0 +1,20 @@
+{
+  "name": "digital-chain",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node -e \"require('fs').cpSync('index.html','www/index.html');try{require('fs').cpSync('src','www/src',{recursive:true})}catch(e){}\" && echo Build OK",
+    "cap:sync": "npm run build && npx cap sync",
+    "cap:add:android": "npx cap add android",
+    "cap:open:android": "npx cap open android",
+    "cap:build:android": "npm run build && npx cap sync && npx cap open android"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.1.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.1.0",
+    "@capacitor/cli": "^6.1.0",
+    "typescript": "^6.0.3"
+  }
+}

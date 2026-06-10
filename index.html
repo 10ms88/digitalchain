@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <!-- Yandex.RTB -->
+  <script>window.yaContextCb=window.yaContextCb||[]</script>
+  <script src="https://yandex.ru/ads/system/context.js" async></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Цифровая цепочка</title>
+<link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+<div id="app">
+  <div id="header">
+    <div class="stats">
+      <span><span class="stat-label">Итерация:</span> <strong id="iterDisplay">1</strong></span>
+      <span><span class="stat-label">Ходы:</span> <strong id="movesDisplay">0</strong></span>
+      <span><span class="stat-label">Цифр:</span> <strong id="cellDisplay">27</strong></span>
+      <span><span class="stat-label">В пуле:</span> <strong id="poolDisplay">18</strong></span>
+      <span><span class="stat-label">Время:</span> <strong id="timeDisplay">00:00</strong></span>
+    </div>
+    <div class="btn-row">
+      <button id="addBtn" title="Добавить цифры">+ <span class="btn-text">Добавить</span></button>
+      <button id="adBtn" class="hidden" title="Посмотреть рекламу">🎬 <span class="btn-text">Реклама</span></button>
+      <button id="modeBtn" title="Режим игры: Обычный">◇</button>
+      <button id="resetBtn" title="Сбросить игру">⟳ <span class="btn-text">Сброс</span></button>
+    </div>
+  </div>
+  <div id="statusBar"></div>
+  <div id="noMovesBanner" class="hidden">
+    <span>⛔ Ходов нет!</span>
+    <small>Нажмите «+ Добавить» чтобы добавить цифры</small>
+  </div>
+  <div id="grid"></div>
+  <div id="modeToast" class="toast hidden"></div>
+  <div id="message"></div>
+  <div id="iteration-overlay">
+    <h2>✦ Новая итерация ✦</h2>
+    <p id="overlayText">Добавляем цифры в пустые клетки...</p>
+  </div>
+</div>
+
+<script src="src/ads.js"></script>
+<script>
+(function(){
+'use strict';
+
+// ═══════════════════════════════════════════════════════════════════
+//  CONSTANTS
+// ═══════════════════════════════════════════════════════════════════
+
+// Original number values (for initial layout and pool)
+const NUMBER_POOL = [1,2,3,4,5,6,7,8,9,1,11,12,13,14,15,16,17,18,19];
+const COLS = 10;
+
+// Distinct pastel colors for visual grouping
+const COLORS = [
+  'hsl(0,50%,88%)',  'hsl(30,55%,88%)',  'hsl(55,55%,88%)',
+  'hsl(120,40%,88%)','hsl(170,40%,88%)', 'hsl(210,50%,88%)',
+  'hsl(240,40%,88%)','hsl(300,40%,88%)', 'hsl(330,50%,88%)',
+  'hsl(15,50%,88%)',
+];
+
+// ═══════════════════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════════════════
+
+// Each cell: { digit, groupId } or null (empty)
+let cells = [];
+let selPos = null;       // selected cell position
+let iteration = 1;
+let active = true;
+let animating = false;
+let iterPending = false;
+let uid = 0;
+let poolRemaining = 0;
+let moves = 0;
+let seconds = 0;
+let timerInterval = null;
+let gameMode = 'normal'; // 'normal' | 'hints' | 'premium'
+
+// DOM refs
+const $grid    = document.getElementById('grid');
+const $msg     = document.getElementById('message');
+const $status  = document.getElementById('statusBar');
+const $iterDsp  = document.getElementById('iterDisplay');
+const $movesDsp = document.getElementById('movesDisplay');
+const $cellDsp  = document.getElementById('cellDisplay');
+const $poolDsp  = document.getElementById('poolDisplay');
+const $timeDsp  = document.getElementById('timeDisplay');
+const $reset   = document.getElementById('resetBtn');
+const $addBtn  = document.getElementById('addBtn');
+const $adBtn   = document.getElementById('adBtn');
+const $modeBtn = document.getElementById('modeBtn');
+const $noMoves = document.getElementById('noMovesBanner');
+const $overlay = document.getElementById('iteration-overlay');
+const $overTxt = document.getElementById('overlayText');
+const $toast = document.getElementById('modeToast');
+let toastTimer = null;
+
+// ═══════════════════════════════════════════════════════════════════
+//  HELPERS
+// ═══════════════════════════════════════════════════════════════════
+
+function posToGrid(p) {
+  return { row: Math.floor(p / COLS), col: p % COLS };
+}
+
+/** Check if two cell positions are adjacent in the grid.
+ *  Cells are adjacent if there's a clear path between them
+ *  (no non-empty cells in the way), including through line breaks:
+ *  from any column in row N → right edge → left edge of row N+1 → target column. */
+function areAdjacent(pA, pB) {
+  if (pA === pB) return false;
+  const a = posToGrid(pA);
+  const b = posToGrid(pB);
+  if (a.row === b.row) {
+    // Same row – all cells between must be empty
+    const minC = Math.min(a.col, b.col);
+    const maxC = Math.max(a.col, b.col);
+    for (let c = minC + 1; c < maxC; c++) {
+      const pos = a.row * COLS + c;
+      if (pos < cells.length && cells[pos] !== null) return false;
+    }
+    return true;
+  }
+  if (a.col === b.col) {
+    // Same column – all cells between must be empty
+    const minR = Math.min(a.row, b.row);
+    const maxR = Math.max(a.row, b.row);
+    for (let r = minR + 1; r < maxR; r++) {
+      const pos = r * COLS + a.col;
+      if (pos < cells.length && cells[pos] !== null) return false;
+    }
+    return true;
+  }
+  // Different row & column → only possible through line break
+  // Path: (top, colA) → right to col 9 → down → left from col 0 → (bottom, colB)
+  const topRow   = Math.min(a.row, b.row);
+  const botRow   = Math.max(a.row, b.row);
+  const topCol   = a.row === topRow ? a.col : b.col;
+  const botCol   = a.row === botRow ? a.col : b.col;
+
+  // Check if all cells to the right of topCol in topRow are empty
+  for (let c = topCol + 1; c < COLS; c++) {
+    const pos = topRow * COLS + c;
+    if (pos < cells.length && cells[pos] !== null) return false;
+  }
+  // Check if all cells to the left of botCol in botRow are empty
+  for (let c = 0; c < botCol; c++) {
+    const pos = botRow * COLS + c;
+    if (pos < cells.length && cells[pos] !== null) return false;
+  }
+  // Check that all rows between topRow and botRow have empty paths
+  // (through the right edge and left edge for each intermediate row)
+  for (let r = topRow + 1; r < botRow; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const pos = r * COLS + c;
+      if (pos < cells.length && cells[pos] !== null) return false;
+    }
+  }
+
+  return true;
+}
+
+/** Find all valid pairs of (posA, posB) where digits match */
+function findAllPairs() {
+  const pairs = [];
+  for (let p = 0; p < cells.length; p++) {
+    if (cells[p] === null) continue;
+    for (let q = p + 1; q < cells.length; q++) {
+      if (cells[q] === null) continue;
+      if (!areAdjacent(p, q)) continue;
+      const dA = cells[p].digit, dB = cells[q].digit;
+      if (dA === dB || dA + dB === 10) {
+        pairs.push({ pA: p, pB: q, dA, dB });
+      }
+    }
+  }
+  return pairs;
+}
+
+function hasMoves() {
+  return findAllPairs().length > 0;
+}
+
+/** Get valid partners for a given position */
+function partnersOf(pos) {
+  if (cells[pos] === null) return [];
+  const out = [];
+  const dA = cells[pos].digit;
+  for (let q = 0; q < cells.length; q++) {
+    if (q === pos || cells[q] === null) continue;
+    if (!areAdjacent(pos, q)) continue;
+    const dB = cells[q].digit;
+    if (dA === dB || dA + dB === 10) out.push(q);
+  }
+  return out;
+}
+
+function countNonEmpty() {
+  return cells.reduce((sum, c) => sum + (c !== null ? 1 : 0), 0);
+}
+
+function colorIdx(id) { return id % COLORS.length; }
+
+let _colorCache = new Map();
+function getColor(groupId) {
+  if (!_colorCache.has(groupId)) {
+    _colorCache.set(groupId, COLORS[_colorCache.size % COLORS.length]);
+  }
+  return _colorCache.get(groupId);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  INITIAL LAYOUT
+// ═══════════════════════════════════════════════════════════════════
+
+function buildInitialCells() {
+  _colorCache.clear();
+  const result = [];
+  for (const v of NUMBER_POOL) {
+    const gid = uid++;
+    const str = String(v);
+    for (let o = 0; o < str.length; o++) {
+      result.push({
+        digit: +str[o],
+        groupId: gid,
+        origValue: v,
+      });
+    }
+  }
+  return result;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  POOL MANAGEMENT
+// ═══════════════════════════════════════════════════════════════════
+
+function appendNewNumbers() {
+  // Capture all currently visible cells first (avoid infinite loop)
+  const visible = [];
+  for (let p = 0; p < cells.length; p++) {
+    if (cells[p] !== null) visible.push(cells[p]);
+  }
+
+  // Append copies of visible cells
+  for (const src of visible) {
+    cells.push({
+      digit: src.digit,
+      groupId: uid++,
+      origValue: src.origValue,
+    });
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  REMOVE EMPTY ROWS
+// ═══════════════════════════════════════════════════════════════════
+
+function removeEmptyRows() {
+  const numRows = Math.ceil(cells.length / COLS);
+  const toRemove = [];
+
+  for (let r = 0; r < numRows; r++) {
+    let allEmpty = true;
+    for (let c = 0; c < COLS; c++) {
+      const p = r * COLS + c;
+      if (p < cells.length && cells[p] !== null) { allEmpty = false; break; }
+    }
+    if (allEmpty) toRemove.push(r);
+  }
+
+  if (toRemove.length === 0) return;
+  toRemove.sort((a, b) => b - a);
+  for (const r of toRemove) {
+    cells.splice(r * COLS, COLS);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  RENDERING
+// ═══════════════════════════════════════════════════════════════════
+
+function render() {
+  $grid.innerHTML = '';
+  $msg.className = '';
+  $msg.textContent = '';
+  $status.innerHTML = '';
+
+  updateStats();
+
+  if (!active) {
+    stopTimer();
+    if (countNonEmpty() === 0) {
+      $msg.className = 'win';
+      $msg.textContent = '🎉 Победа! Все цифры удалены!';
+    } else {
+      $msg.className = 'lose';
+      $msg.textContent = '💔 Игра окончена! Осталось цифр: ' + countNonEmpty();
+    }
+  }
+
+  if (countNonEmpty() === 0) {
+    const d = document.createElement('div');
+    d.className = 'empty-msg win';
+    d.textContent = '🎉 Победа! Все цифры удалены!';
+    $grid.appendChild(d);
+    return;
+  }
+
+  const numRows = Math.ceil(cells.length / COLS);
+  const needed = numRows * COLS;
+  const partners = selPos !== null ? partnersOf(selPos) : [];
+
+  for (let p = 0; p < needed; p++) {
+    const div = document.createElement('div');
+    div.className = 'cell';
+    div.dataset.pos = p;
+
+    if (p < cells.length && cells[p] !== null) {
+      const c = cells[p];
+      const gid = c.groupId;
+      const origVal = c.origValue;
+      const ww = String(origVal).length;
+
+      div.textContent = c.digit;
+      div.style.backgroundColor = getColor(gid);
+
+      // Visual grouping for originally-2-digit numbers
+      if (ww === 2) {
+        div.classList.add('cell-double');
+        // Find offset within group
+        let firstPos = p;
+        while (firstPos > 0 && cells[firstPos-1] && cells[firstPos-1].groupId === gid) {
+          firstPos--;
+        }
+        const offset = p - firstPos;
+        if (offset === 0) div.classList.add('cell-first');
+        else div.classList.add('cell-last');
+
+        // Wrap indicators
+        if (offset === 0 && p % COLS === COLS - 1) div.classList.add('cell-wrap-start');
+        if (offset === 1 && p % COLS === 0) div.classList.add('cell-wrap-end');
+      }
+
+      // Selection
+      if (p === selPos) {
+        div.classList.add('selected');
+      } else if (gameMode === 'premium' && partners.includes(p)) {
+        div.classList.add('valid-partner');
+      }
+
+      // Group label
+      if (ww === 2) {
+        const lbl = document.createElement('span');
+        lbl.className = 'group-label';
+        lbl.textContent = origVal;
+        div.appendChild(lbl);
+      }
+
+      div.title = 'Цифра ' + c.digit + ' (число ' + origVal + ')';
+      div.addEventListener('click', () => handleClick(p));
+
+    } else {
+      div.classList.add('empty');
+    }
+
+    $grid.appendChild(div);
+  }
+
+  updateStatus();
+}
+
+function updateStatus() {
+  if (!active || gameMode === 'normal') return;
+  if (selPos !== null) {
+    const p = partnersOf(selPos);
+    if (p.length) {
+      const desc = p.map(q => cells[q].digit).join(', ');
+      $status.innerHTML = '<span class="hint-ok">✓ Можно в пару: ' + desc + '</span>';
+    } else {
+      $status.innerHTML = '<span class="hint-bad">✗ Нет подходящей пары</span>';
+    }
+  } else {
+    const pairs = findAllPairs();
+    if (pairs.length) {
+      const desc = pairs.slice(0, 5).map(({dA, dB}) => dA + '+' + dB).join(', ');
+      $status.innerHTML = '<span class="hint-ok">' + desc + (pairs.length > 5 ? '...' : '') + '</span>';
+    } else {
+      $status.innerHTML = '<span class="hint-bad">✗ Нет ходов</span>';
+    }
+  }
+}
+
+function formatTime(sec) {
+  const m = String(Math.floor(sec / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  return m + ':' + s;
+}
+
+function startTimer() {
+  if (timerInterval) return;
+  timerInterval = setInterval(() => {
+    seconds++;
+    $timeDsp.textContent = formatTime(seconds);
+  }, 1000);
+}
+
+function stopTimer() {
+  if (timerInterval) {
+    clearInterval(timerInterval);
+    timerInterval = null;
+  }
+}
+
+function updateStats() {
+  $iterDsp.textContent = iteration;
+  $movesDsp.textContent = moves;
+  $cellDsp.textContent = countNonEmpty();
+  poolRemaining = countNonEmpty();
+  $poolDsp.textContent = poolRemaining;
+  $timeDsp.textContent = formatTime(seconds);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  SELECTION & PAIR LOGIC
+// ═══════════════════════════════════════════════════════════════════
+
+function handleClick(pos) {
+  if (!active || animating) return;
+  if (pos >= cells.length || cells[pos] === null) return;
+
+  // First selection
+  if (selPos === null) {
+    selPos = pos;
+    render();
+    $msg.textContent = 'Выбрана цифра ' + cells[pos].digit + '. Кликните соседнюю.';
+    return;
+  }
+
+  // Deselect
+  if (selPos === pos) {
+    selPos = null;
+    $msg.textContent = '';
+    render();
+    return;
+  }
+
+  // Check adjacency
+  if (!areAdjacent(selPos, pos)) {
+    $msg.innerHTML = '❌ Цифры не являются соседними по клеткам!';
+    const els = $grid.querySelectorAll(`[data-pos="${pos}"]`);
+    els.forEach(el => {
+      el.classList.add('shake');
+      setTimeout(() => el.classList.remove('shake'), 350);
+    });
+    selPos = null;
+    render();
+    return;
+  }
+
+  // Check digit condition
+  const dA = cells[selPos].digit;
+  const dB = cells[pos].digit;
+  if (!(dA === dB || dA + dB === 10)) {
+    $msg.innerHTML = '❌ ' + dA + ' и ' + dB + ' — не подходят (нужна сумма 10 или одинаковые)';
+    selPos = null;
+    render();
+    return;
+  }
+
+  // Valid match!
+  const reason = dA === dB ? dA + '=' + dB : dA + '+' + dB + '=10';
+  $msg.innerHTML = '✓ Удаляются: ' + dA + ' и ' + dB + ' (' + reason + ')';
+  removePair(selPos, pos);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  REMOVAL
+// ═══════════════════════════════════════════════════════════════════
+
+function removePair(pA, pB) {
+  animating = true;
+  $status.innerHTML = '';
+
+  // Animate both cells
+  for (const p of [pA, pB]) {
+    const els = $grid.querySelectorAll(`[data-pos="${p}"]`);
+    els.forEach(el => el.classList.add('removing'));
+  }
+
+  selPos = null;
+
+  setTimeout(() => {
+    // Mark cells as empty
+    if (pA < cells.length) cells[pA] = null;
+    if (pB < cells.length) cells[pB] = null;
+
+    moves++;
+    animating = false;
+
+    if (countNonEmpty() === 0) {
+      active = false;
+      render();
+      return;
+    }
+
+    removeEmptyRows();
+    render();
+
+    if (!hasMoves()) {
+      scheduleIteration();
+    }
+  }, 480);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  ITERATION
+// ═══════════════════════════════════════════════════════════════════
+
+function scheduleIteration() {
+  if (!active || animating || iterPending) return;
+  iterPending = true;
+
+  selPos = null;
+
+  // "Ходов нет!" banner + message — only in Premium mode
+  if (gameMode === 'premium') {
+    $noMoves.classList.remove('hidden');
+    $msg.className = 'info';
+    $msg.textContent = '⛔ Ходов нет! Нажмите «+ Добавить» чтобы добавить цифры.';
+  }
+
+  updateStatus();
+}
+
+/** Manual "Add" — always available. Appends all NUMBER_POOL digits
+ *  as new cells after the last occupied cell on the grid. */
+function handleAdd() {
+  if (!active || animating) return;
+
+  // Hide the no-moves banner if visible
+  $noMoves.classList.add('hidden');
+  iterPending = false;
+  animating = true;
+  $status.innerHTML = '';
+
+  // Show overlay animation
+  $overTxt.textContent = 'Добавляем новые числа...';
+  $overlay.classList.add('show');
+
+  setTimeout(() => {
+    $overlay.classList.remove('show');
+
+    iteration++;
+    selPos = null;
+
+    removeEmptyRows();
+    appendNewNumbers();
+
+    animating = false;
+    render();
+
+    if (!active) return;
+
+    if (!hasMoves()) {
+      // Added numbers but still no valid pairs — show banner again
+      scheduleIteration();
+    } else {
+      $msg.className = 'info';
+      $msg.textContent = 'Цифры добавлены! Выберите две соседние цифры.';
+    }
+  }, 1500);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  RESET
+// ═══════════════════════════════════════════════════════════════════
+
+function reset() {
+  if (animating) return;
+  $overlay.classList.remove('show');
+  $noMoves.classList.add('hidden');
+  selPos = null;
+  iteration = 1;
+  moves = 0;
+  active = true;
+  animating = false;
+  iterPending = false;
+
+  stopTimer();
+  seconds = 0;
+  cells = buildInitialCells();
+  poolRemaining = countNonEmpty();
+  _colorCache.clear();
+
+  render();
+  $timeDsp.textContent = formatTime(0);
+  $msg.className = 'info';
+  $msg.textContent = 'Новая игра! Удаляйте соседние цифры (сумма 10 или одинаковые).';
+  startTimer();
+
+  if (!hasMoves()) scheduleIteration();
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  YANDEX ADS — Rewarded Video  (uses window.YandexAdsService)
+// ═══════════════════════════════════════════════════════════════════
+
+/** Show a rewarded video ad. On full watch → grant extra numbers. */
+async function handleRewardedAd() {
+  const svc = window.YandexAdsService;
+  if (!svc || !svc.isReady()) {
+    $msg.className = 'info';
+    $msg.textContent = '⏳ Реклама ещё не готова. Попробуйте позже.';
+    return;
+  }
+
+  $msg.className = 'info';
+  $msg.textContent = '🎬 Загружаем рекламу...';
+
+  const result = await svc.show();
+
+  if (result && result.rewarded) {
+    applyAdReward();
+  } else {
+    $msg.className = 'info';
+    $msg.textContent = '⏹ Реклама не досмотрена до конца. Попробуйте ещё раз.';
+  }
+}
+
+/** Apply the reward: copy all visible cells (same logic as Add). */
+function applyAdReward() {
+  const visible = [];
+  for (let p = 0; p < cells.length; p++) {
+    if (cells[p] !== null) visible.push(cells[p]);
+  }
+  for (const src of visible) {
+    cells.push({
+      digit: src.digit,
+      groupId: uid++,
+      origValue: src.origValue,
+    });
+  }
+
+  $noMoves.classList.add('hidden');
+  $adBtn.classList.add('hidden');
+  iterPending = false;
+
+  render();
+
+  if (!active) return;
+
+  if (!hasMoves()) {
+    scheduleIteration();
+  } else {
+    $msg.className = 'info';
+    $msg.textContent = '🎉 Спасибо за просмотр! Цифры добавлены.';
+  }
+}
+
+/** Show the reward button when no moves remain. */
+function showAdButton() {
+  const svc = window.YandexAdsService;
+  if (svc && svc.isReady()) $adBtn.classList.remove('hidden');
+}
+
+// Patch scheduleIteration to also reveal the ad button
+const _origSchedule = scheduleIteration;
+scheduleIteration = function () {
+  _origSchedule.call(this);
+  showAdButton();
+};
+
+// Patch reset to hide the ad button
+const _origReset = reset;
+reset = function () {
+  $adBtn.classList.add('hidden');
+  _origReset.call(this);
+};
+
+// ═══════════════════════════════════════════════════════════════════
+//  MODE TOGGLE
+// ═══════════════════════════════════════════════════════════════════
+
+const MODE_LABELS = {
+  normal:  '◇',
+  hints:   '◈',
+  premium: '◆',
+};
+const MODE_NAMES = {
+  normal:  'Обычный',
+  hints:   'С подсказками',
+  premium: 'Премиум',
+};
+
+function showToast(text) {
+  $toast.textContent = text;
+  $toast.classList.remove('hidden');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $toast.classList.add('hidden'), 1500);
+}
+
+function toggleMode() {
+  const modes = ['normal', 'hints', 'premium'];
+  const idx = modes.indexOf(gameMode);
+  gameMode = modes[(idx + 1) % modes.length];
+
+  $modeBtn.textContent = MODE_LABELS[gameMode];
+  $modeBtn.className = gameMode === 'normal' ? '' : gameMode;
+  $status.innerHTML = '';
+
+  showToast('Режим: ' + MODE_NAMES[gameMode]);
+
+  if (selPos !== null) {
+    selPos = null;
+    render();
+  } else {
+    render();
+  }
+}
+
+function updateModeButton() {
+  $modeBtn.textContent = MODE_LABELS[gameMode];
+  $modeBtn.className = gameMode === 'normal' ? '' : gameMode;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════════════
+
+$reset.addEventListener('click', reset);
+$addBtn.addEventListener('click', handleAdd);
+$adBtn.addEventListener('click', handleRewardedAd);
+$modeBtn.addEventListener('click', toggleMode);
+updateModeButton();
+if (window.YandexAdsService) window.YandexAdsService.init();
+reset();
+
+})();
+</script>
+<!-- Yandex.RTB R-A-19418223-1 -->
+<div id="yandex_rtb_R-A-19418223-1"></div>
+<script>
+  window.yaContextCb.push(() => {
+      Ya.Context.AdvManager.render({
+          "blockId": "R-A-19418223-1",
+          "renderTo": "yandex_rtb_R-A-19418223-1"
+      })
+  })
+</script>
+</body>
+</html>
