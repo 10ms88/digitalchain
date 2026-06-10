@@ -34,6 +34,17 @@
     <h2>✦ Новая итерация ✦</h2>
     <p id="overlayText">Добавляем цифры в пустые клетки...</p>
   </div>
+
+  <!-- Confirm Reset Modal -->
+  <div id="confirmReset" class="confirm-overlay hidden">
+    <div class="confirm-box">
+      <p>Сбросить игру?<br><small>Весь прогресс будет потерян.</small></p>
+      <div class="confirm-buttons">
+        <button id="confirmResetNo" class="confirm-btn confirm-btn-cancel">Отмена</button>
+        <button id="confirmResetYes" class="confirm-btn confirm-btn-ok">Сбросить</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -90,6 +101,9 @@ const $noMoves = document.getElementById('noMovesBanner');
 const $overlay = document.getElementById('iteration-overlay');
 const $overTxt = document.getElementById('overlayText');
 const $toast = document.getElementById('modeToast');
+const $confirmReset = document.getElementById('confirmReset');
+const $confirmResetYes = document.getElementById('confirmResetYes');
+const $confirmResetNo = document.getElementById('confirmResetNo');
 let toastTimer = null;
 
 // ═══════════════════════════════════════════════════════════════════
@@ -574,7 +588,14 @@ function handleAdd() {
 
 function reset() {
   if (animating) return;
-  if (countNonEmpty() > 0 && !confirm('Сбросить игру? Весь прогресс будет потерян.')) return;
+  if (countNonEmpty() > 0) {
+    $confirmReset.classList.remove('hidden');
+    return;
+  }
+  doReset();
+}
+
+function doReset() {
   $overlay.classList.remove('show');
   $noMoves.classList.add('hidden');
   selPos = null;
@@ -652,6 +673,13 @@ function updateModeButton() {
 $reset.addEventListener('click', reset);
 $addBtn.addEventListener('click', handleAdd);
 $modeBtn.addEventListener('click', toggleMode);
+$confirmResetYes.addEventListener('click', function () {
+  $confirmReset.classList.add('hidden');
+  doReset();
+});
+$confirmResetNo.addEventListener('click', function () {
+  $confirmReset.classList.add('hidden');
+});
 updateModeButton();
 reset();
 
