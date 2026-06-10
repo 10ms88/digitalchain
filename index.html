@@ -1,9 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <!-- Yandex.RTB -->
-  <script>window.yaContextCb=window.yaContextCb||[]</script>
-  <script src="https://yandex.ru/ads/system/context.js" async></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Цифровая цепочка</title>
@@ -21,7 +18,6 @@
     </div>
     <div class="btn-row">
       <button id="addBtn" title="Добавить цифры">+ <span class="btn-text">Добавить</span></button>
-      <button id="adBtn" class="hidden" title="Посмотреть рекламу">🎬 <span class="btn-text">Реклама</span></button>
       <button id="modeBtn" title="Режим игры: Обычный">◇</button>
       <button id="resetBtn" title="Сбросить игру">⟳ <span class="btn-text">Сброс</span></button>
     </div>
@@ -40,7 +36,6 @@
   </div>
 </div>
 
-<script src="src/ads.js"></script>
 <script>
 (function(){
 'use strict';
@@ -90,7 +85,6 @@ const $poolDsp  = document.getElementById('poolDisplay');
 const $timeDsp  = document.getElementById('timeDisplay');
 const $reset   = document.getElementById('resetBtn');
 const $addBtn  = document.getElementById('addBtn');
-const $adBtn   = document.getElementById('adBtn');
 const $modeBtn = document.getElementById('modeBtn');
 const $noMoves = document.getElementById('noMovesBanner');
 const $overlay = document.getElementById('iteration-overlay');
@@ -580,6 +574,7 @@ function handleAdd() {
 
 function reset() {
   if (animating) return;
+  if (countNonEmpty() > 0 && !confirm('Сбросить игру? Весь прогресс будет потерян.')) return;
   $overlay.classList.remove('show');
   $noMoves.classList.add('hidden');
   selPos = null;
@@ -603,82 +598,6 @@ function reset() {
 
   if (!hasMoves()) scheduleIteration();
 }
-
-// ═══════════════════════════════════════════════════════════════════
-//  YANDEX ADS — Rewarded Video  (uses window.YandexAdsService)
-// ═══════════════════════════════════════════════════════════════════
-
-/** Show a rewarded video ad. On full watch → grant extra numbers. */
-async function handleRewardedAd() {
-  const svc = window.YandexAdsService;
-  if (!svc || !svc.isReady()) {
-    $msg.className = 'info';
-    $msg.textContent = '⏳ Реклама ещё не готова. Попробуйте позже.';
-    return;
-  }
-
-  $msg.className = 'info';
-  $msg.textContent = '🎬 Загружаем рекламу...';
-
-  const result = await svc.show();
-
-  if (result && result.rewarded) {
-    applyAdReward();
-  } else {
-    $msg.className = 'info';
-    $msg.textContent = '⏹ Реклама не досмотрена до конца. Попробуйте ещё раз.';
-  }
-}
-
-/** Apply the reward: copy all visible cells (same logic as Add). */
-function applyAdReward() {
-  const visible = [];
-  for (let p = 0; p < cells.length; p++) {
-    if (cells[p] !== null) visible.push(cells[p]);
-  }
-  for (const src of visible) {
-    cells.push({
-      digit: src.digit,
-      groupId: uid++,
-      origValue: src.origValue,
-    });
-  }
-
-  $noMoves.classList.add('hidden');
-  $adBtn.classList.add('hidden');
-  iterPending = false;
-
-  render();
-
-  if (!active) return;
-
-  if (!hasMoves()) {
-    scheduleIteration();
-  } else {
-    $msg.className = 'info';
-    $msg.textContent = '🎉 Спасибо за просмотр! Цифры добавлены.';
-  }
-}
-
-/** Show the reward button when no moves remain. */
-function showAdButton() {
-  const svc = window.YandexAdsService;
-  if (svc && svc.isReady()) $adBtn.classList.remove('hidden');
-}
-
-// Patch scheduleIteration to also reveal the ad button
-const _origSchedule = scheduleIteration;
-scheduleIteration = function () {
-  _origSchedule.call(this);
-  showAdButton();
-};
-
-// Patch reset to hide the ad button
-const _origReset = reset;
-reset = function () {
-  $adBtn.classList.add('hidden');
-  _origReset.call(this);
-};
 
 // ═══════════════════════════════════════════════════════════════════
 //  MODE TOGGLE
@@ -732,23 +651,11 @@ function updateModeButton() {
 
 $reset.addEventListener('click', reset);
 $addBtn.addEventListener('click', handleAdd);
-$adBtn.addEventListener('click', handleRewardedAd);
 $modeBtn.addEventListener('click', toggleMode);
 updateModeButton();
-if (window.YandexAdsService) window.YandexAdsService.init();
 reset();
 
 })();
-</script>
-<!-- Yandex.RTB R-A-19418223-1 -->
-<div id="yandex_rtb_R-A-19418223-1"></div>
-<script>
-  window.yaContextCb.push(() => {
-      Ya.Context.AdvManager.render({
-          "blockId": "R-A-19418223-1",
-          "renderTo": "yandex_rtb_R-A-19418223-1"
-      })
-  })
 </script>
 </body>
 </html>

@@ -60,15 +60,6 @@ body {
 }
 #addBtn:hover { background: #2980b9; }
 
-#adBtn {
-  background: #8e44ad; border: none; padding: 8px 10px;
-  border-radius: 6px; cursor: pointer; font-family: inherit;
-  font-size: 12px; font-weight: bold; color: #fff;
-  transition: background 0.2s; -webkit-tap-highlight-color: transparent;
-}
-#adBtn:hover { background: #7d3c98; }
-#adBtn.hidden { display: none; }
-
 #modeBtn {
   background: #7f8c8d; border: none; padding: 8px 10px;
   border-radius: 6px; cursor: pointer; font-family: inherit;
@@ -318,8 +309,7 @@ body {
   .btn-text { display: none; }
   #resetBtn,
   #addBtn,
-  #modeBtn,
-  #adBtn {
+  #modeBtn
     font-size: 16px;
     padding: 6px 4px;
     flex: 1;
@@ -327,7 +317,7 @@ body {
     text-align: center;
     line-height: 1;
   }
-  #adBtn { flex: 0.5; }
+
   #grid {
     gap: 0;
     border-width: 1px;
