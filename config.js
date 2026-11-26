@@ -3,7 +3,7 @@
 window.APP_CONFIG = {
   // Прямая ссылка на Mini App, например 'https://t.me/DigitalChainBot/play'.
   // Используется в кнопке «Поделиться». Пусто — делимся только текстом.
-  APP_URL: '',
+  APP_URL: 'https://t.me/MikhailSoloschenkoBot',
 
   // ID rewarded-блока Adsgram (https://partner.adsgram.ai). Пусто — реклама выключена,
   // кнопка «🎬 +3 🔀» не показывается.
