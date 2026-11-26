@@ -15,6 +15,7 @@
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
+            android:screenOrientation="portrait"
             android:exported="true">
 
             <intent-filter>
@@ -38,4 +39,6 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Advertising ID: требуется для рекламных SDK (Yandex Mobile Ads / AdMob) на Android 13+ -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 </manifest>
