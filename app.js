@@ -17,6 +17,7 @@ const KEY = {
   mode: 'dc_mode',
   state: 'dc_tg_state',
   pending: 'dc_pending_scores',
+  bonus: 'dc_bonus_shuffles',
 };
 
 function load(key, def) {
@@ -93,7 +94,9 @@ let moves = 0;
 let seconds = 0;
 let score = 0;
 let combo = 0;
-let shufflePoints = 0;
+let shufflePoints = 0;        // 🔀 этой партии (реклама)
+let bonusShuffles = parseInt(load(KEY.bonus, '0'), 10) || 0; // купленные 🔀, не сгорают
+function totalShuffles() { return shufflePoints + bonusShuffles; }
 let uid = 0;
 let active = true;
 let animating = false;
@@ -125,6 +128,7 @@ const ICON_PATHS = {
   shuffle: '<path d="M3 6h3.5c2 0 3.2.9 4.3 2.6l2.4 3.8c1.1 1.7 2.3 2.6 4.3 2.6H21"/><path d="M3 18h3.5c1.6 0 2.7-.6 3.6-1.7M14 7.7c.9-1.1 2-1.7 3.5-1.7H21"/><path d="M18.5 3.5L21 6l-2.5 2.5M18.5 12.5L21 15l-2.5 2.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   play: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.2v5.6l4.6-2.8z" fill="currentColor"/>',
+  star: '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z" fill="currentColor" fill-opacity=".3"/>',
   trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4"/><path d="M12 13v4M8.5 20.5h7M10 17h4v3.5h-4z"/>',
 };
 function icon(name) {
@@ -416,11 +420,13 @@ function updateStats() {
   $('cellDisplay').textContent = countNonEmpty();
   $('poolDisplay').textContent = pool.length;
   $('timeDisplay').textContent = formatTime(seconds);
-  $('shuffleDisplay').textContent = shufflePoints;
+  $('shuffleDisplay').textContent = totalShuffles();
   $('addCount').textContent = pool.length;
   const ads = P.adsAvailable();
-  $shuffleBtn.classList.toggle('hidden', shufflePoints <= 0 && !ads);
-  $shuffleBtn.disabled = shufflePoints <= 0 || !active;
+  const shop = shopAvailable();
+  $shuffleBtn.classList.toggle('hidden', totalShuffles() <= 0 && !ads && !shop);
+  $shuffleBtn.disabled = (totalShuffles() <= 0 && !shop) || !active;
+  $('shopBtn').classList.toggle('hidden', !shop);
   $addBtn.disabled = pool.length === 0 || !active;
   $adBtn.classList.toggle('hidden', !ads);
   $adBtn.disabled = !active;
@@ -566,7 +572,7 @@ function evaluateState() {
   if (!active) return;
   if (countNonEmpty() === 0) { win(); return; }
   if (hasMoves()) { $noMoves.classList.add('hidden'); return; }
-  if (pool.length === 0 && shufflePoints === 0) {
+  if (pool.length === 0 && totalShuffles() === 0) {
     lose();
   } else {
     $noMoves.classList.remove('hidden');
@@ -612,6 +618,7 @@ function showResult(won, record) {
   $('resultMoves').textContent = moves;
   $('resultRecord').classList.toggle('hidden', !record);
   $('resultAd').classList.toggle('hidden', won || !P.adsAvailable());
+  $('resultShop').classList.toggle('hidden', won || !shopAvailable());
   $('resultShare').classList.toggle('hidden', !P.canShare());
   $('resultShare').dataset.won = won ? '1' : '0';
   openModal('result');
@@ -660,7 +667,8 @@ function handleAdd() {
 }
 
 function shuffle() {
-  if (!active || animating || shufflePoints <= 0) return;
+  if (!active || animating) return;
+  if (totalShuffles() <= 0) { if (shopAvailable()) openShop(); return; }
   const positions = [];
   const values = [];
   for (let p = 0; p < cells.length; p++) {
@@ -670,7 +678,8 @@ function shuffle() {
   const mixed = shuffleArray(values);
   positions.forEach(function (p, i) { cells[p] = mixed[i]; });
 
-  shufflePoints--;
+  if (shufflePoints > 0) shufflePoints--;
+  else { bonusShuffles--; saveSynced(KEY.bonus, bonusShuffles); }
   combo = 0;
   selPos = null;
   fx('shuffle');
@@ -697,6 +706,16 @@ function watchAd(onDone) {
     persist();
     if (onDone) onDone(ok);
   });
+}
+
+/** После проигрыша: игрок получил 🔀 (реклама или покупка) — продолжаем партию. */
+function resumeAfterLose() {
+  closeModal('result');
+  closeModal('shop');
+  active = true;
+  render();
+  startTimer();
+  evaluateState();
 }
 
 function continueAfterAd() {
@@ -845,6 +864,97 @@ function openLeaders(board) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  МАГАЗИН: 🔀 ЗА TELEGRAM STARS
+// ═══════════════════════════════════════════════════════════════════
+
+let packsCache = null;
+let shopResume = false; // открыт из окна проигрыша — после покупки продолжить партию
+let buying = false;
+
+function shopAvailable() { return canSubmit() && P.canPay(); }
+
+function setShopStatus(kind, text) {
+  const el = $('shopStatus');
+  el.className = 'shop-status ' + (kind || '');
+  el.textContent = text || '';
+}
+
+function renderPacks() {
+  const box = $('shopPacks');
+  if (!packsCache) { box.innerHTML = '<div class="pack-state">Загрузка…</div>'; return; }
+  box.innerHTML = packsCache.map(function (p, i) {
+    return '<button class="pack' + (i === 1 ? ' best' : '') + '" data-pack="' + escapeHtml(p.id) + '">' +
+      (i === 1 ? '<span class="tag">Выгодно</span>' : '') +
+      '<span class="amount">🔀 × ' + p.shuffles + '</span>' +
+      '<span class="price">⭐ ' + p.stars + '</span></button>';
+  }).join('');
+  box.querySelectorAll('.pack').forEach(function (b) {
+    b.addEventListener('click', function () { buyPack(b.dataset.pack); });
+  });
+}
+
+function openShop(resume) {
+  if (!shopAvailable()) return;
+  shopResume = !!resume;
+  setShopStatus('', 'У вас: ' + totalShuffles() + ' 🔀');
+  openModal('shop', function () { if (shopResume && !active) openModal('result'); });
+  renderPacks();
+  if (!packsCache) {
+    api('/api/packs').then(function (d) { packsCache = d.packs; renderPacks(); })
+      .catch(function () { $('shopPacks').innerHTML = '<div class="pack-state">Магазин недоступен. Проверьте интернет.</div>'; });
+  }
+}
+
+function buyPack(packId) {
+  if (buying) return;
+  buying = true;
+  $('shopPacks').classList.add('busy');
+  setShopStatus('', 'Открываем оплату…');
+  api('/api/invoice', { pack: packId })
+    .then(function (d) { return P.openInvoice(d.link); })
+    .then(function (status) {
+      if (status === 'paid' || status === 'pending') {
+        setShopStatus('', 'Оплата прошла, зачисляем 🔀…');
+        return claimPurchases(8).then(function (n) {
+          if (n > 0) {
+            setShopStatus('ok', '+' + n + ' 🔀 зачислено!');
+            if (shopResume && !active) setTimeout(resumeAfterLose, 700);
+            else setTimeout(function () { closeModal('shop'); }, 900);
+          } else {
+            setShopStatus('bad', 'Оплата получена, но 🔀 ещё не пришли. Они зачислятся при следующем запуске.');
+          }
+        });
+      }
+      if (status === 'cancelled') setShopStatus('', 'Оплата отменена');
+      else setShopStatus('bad', 'Не удалось оплатить. Попробуйте ещё раз.');
+    })
+    .catch(function () { setShopStatus('bad', 'Магазин недоступен. Проверьте интернет.'); })
+    .finally(function () { buying = false; $('shopPacks').classList.remove('busy'); });
+}
+
+/** Забирает оплаченные покупки с сервера. attempts > 0 — подождать webhook (оплата только что прошла). */
+function claimPurchases(attempts) {
+  if (!canSubmit()) return Promise.resolve(0);
+  let left = attempts || 0;
+  function tryOnce() {
+    return api('/api/claim', {}).then(function (d) {
+      if (d.shuffles > 0) {
+        bonusShuffles += d.shuffles;
+        saveSynced(KEY.bonus, bonusShuffles);
+        fx('win');
+        showToast('+' + d.shuffles + ' 🔀');
+        updateStats();
+        if (active) evaluateState();
+        return d.shuffles;
+      }
+      if (left-- > 0) return new Promise(function (r) { setTimeout(r, 1500); }).then(tryOnce);
+      return 0;
+    }).catch(function () { return 0; });
+  }
+  return tryOnce();
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  НОВАЯ ИГРА / ЗАДАНИЕ ДНЯ
 // ═══════════════════════════════════════════════════════════════════
 
@@ -918,7 +1028,7 @@ function updateDailyBtn() {
 //  МОДАЛЬНЫЕ ОКНА (кнопка «Назад» Telegram закрывает их)
 // ═══════════════════════════════════════════════════════════════════
 
-const MODALS = ['tutorial', 'confirm', 'result', 'leaders'];
+const MODALS = ['tutorial', 'confirm', 'result', 'leaders', 'shop'];
 let confirmCb = null;
 
 function openModal(id, onBack) {
@@ -996,6 +1106,12 @@ $grid.addEventListener('click', function (e) {
 });
 $addBtn.addEventListener('click', handleAdd);
 $shuffleBtn.addEventListener('click', shuffle);
+$('shopBtn').addEventListener('click', function () { openShop(); });
+$('shopClose').addEventListener('click', function () {
+  closeModal('shop');
+  if (shopResume && !active) openModal('result');
+});
+$('resultShop').addEventListener('click', function () { openShop(true); });
 $adBtn.addEventListener('click', function () { watchAd(function () { evaluateState(); }); });
 $modeBtn.addEventListener('click', toggleMode);
 $soundBtn.addEventListener('click', toggleSound);
@@ -1038,7 +1154,11 @@ if (restore()) {
 }
 
 // Подтягиваем рекорд и настройки из облака Telegram, затем решаем про обучение
-P.cloudGet([KEY.high, KEY.tutorial, KEY.daily, KEY.sound]).then(function (v) {
+P.cloudGet([KEY.high, KEY.tutorial, KEY.daily, KEY.sound, KEY.bonus]).then(function (v) {
+  if (/^\d+$/.test(v[KEY.bonus] || '')) {
+    bonusShuffles = parseInt(v[KEY.bonus], 10);
+    save(KEY.bonus, bonusShuffles);
+  }
   const cloudHigh = parseInt(v[KEY.high] || '0', 10) || 0;
   if (cloudHigh > highScore) { highScore = cloudHigh; save(KEY.high, highScore); }
   else if (highScore > cloudHigh) P.cloudSet(KEY.high, highScore);
@@ -1052,6 +1172,8 @@ P.cloudGet([KEY.high, KEY.tutorial, KEY.daily, KEY.sound]).then(function (v) {
   updateStats();
   updateDailyBtn();
   if (load(KEY.tutorial, '0') !== '1') showTutorial();
+  // после синхронизации баланса — забрать оплаченные, но не выданные покупки
+  claimPurchases(0);
 });
 
 })();

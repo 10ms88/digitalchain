@@ -63,6 +63,9 @@
     <button id="addBtn" class="ctrl primary">
       <i data-icon="plus"></i><span>Добавить</span><span id="addCount" class="count">0</span>
     </button>
+    <button id="shopBtn" class="ctrl hidden" aria-label="Купить перемешивания за звёзды">
+      <i data-icon="star"></i>
+    </button>
     <button id="adBtn" class="ctrl hidden" aria-label="Посмотреть рекламу за 3 перемешивания">
       <i data-icon="play"></i><span class="count">+3</span>
     </button>
@@ -121,6 +124,7 @@
       <p id="resultRecord" class="record hidden">Новый рекорд!</p>
       <button id="resultRank" class="rank hidden"></button>
     </div>
+    <button id="resultShop" class="btn stars hidden">Купить 🔀 за ⭐ и продолжить</button>
     <button id="resultAd" class="btn accent hidden">Посмотреть рекламу и продолжить</button>
     <div class="row">
       <button id="resultShare" class="btn hidden">Поделиться</button>
@@ -141,6 +145,19 @@
     <ol id="leadersList" class="leaders"></ol>
     <div id="leadersMe" class="leaders-me hidden"></div>
     <button id="leadersClose" class="btn">Закрыть</button>
+  </div>
+</div>
+
+<!-- Магазин -->
+<div id="shop" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="sheet">
+    <div class="grabber"></div>
+    <div class="result-emoji">🔀</div>
+    <h2>Перемешивания</h2>
+    <p>Перемешивание меняет цифры местами, когда ходов нет. Купленные 🔀 не сгорают и копятся между партиями.</p>
+    <div id="shopPacks" class="packs"></div>
+    <p id="shopStatus" class="shop-status"></p>
+    <button id="shopClose" class="btn">Закрыть</button>
   </div>
 </div>
 
