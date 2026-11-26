@@ -3,7 +3,7 @@
 window.APP_CONFIG = {
   // Прямая ссылка на Mini App, например 'https://t.me/DigitalChainBot/play'.
   // Используется в кнопке «Поделиться». Пусто — делимся только текстом.
-  APP_URL: 'https://t.me/MikhailSoloschenkoBot',
+  APP_URL: 'https://t.me/MikhailSoloschenkoBot/DigitalChain',
 
   // Адрес сервера таблицы лидеров (Cloudflare Worker из папки server/),
   // например 'https://digitalchain-leaderboard.<аккаунт>.workers.dev'. Пусто — рейтинг выключен.
