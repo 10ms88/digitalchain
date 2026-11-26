@@ -27,7 +27,4 @@
     @com.getcapacitor.PluginMethod public <methods>;
 }
 
-# ─── Yandex Mobile Ads SDK ───
--keep class com.yandex.mobile.ads.** { *; }
--dontwarn com.yandex.mobile.ads.**
 -keepattributes *Annotation*

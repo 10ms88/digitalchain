@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Цифровая цепочка</title>
 <link rel="stylesheet" href="src/styles.css">
-<script>window.yaContextCb = window.yaContextCb || []</script>
-<script src="https://yandex.ru/ads/system/context.js" async></script>
 </head>
 <body>
 <div id="app">
@@ -51,19 +49,8 @@
         <li>Удаляйте <b>соседние</b> цифры.</li>
         <li>Подходит пара: <b>одинаковые</b> цифры или <b>сумма 10</b>.</li>
         <li>Нет ходов — жмите «+ Добавить» (пул ограничен).</li>
-        <li>Смотрите рекламу, чтобы копить 🔀 для перемешивания.</li>
       </ul>
       <button id="tutorialStart" class="confirm-btn confirm-btn-ok">Начать</button>
-    </div>
-  </div>
-
-  <!-- Yandex Ad Container (hidden by default) -->
-  <div id="adContainer" class="ad-overlay hidden">
-    <div class="ad-overlay-bg"></div>
-    <div class="ad-box">
-      <p class="ad-label">🎬 Реклама</p>
-      <div id="yandex_rtb_R-M-19419839-1"></div>
-      <p class="ad-hint">Пожалуйста, дождитесь завершения...</p>
     </div>
   </div>
 
@@ -197,7 +184,6 @@ let seconds = 0;
 let timerInterval = null;
 let gameMode = 'normal'; // 'normal' | 'hints' | 'premium'
 let shufflePoints = 0;
-let addClickCounter = 0; // счётчик нажатий "Добавить" (каждый 3-й → реклама)
 let score = 0;           // текущие очки
 let combo = 0;           // серия удалений подряд
 let highScore = 0;       // рекорд (загружается из localStorage)
@@ -760,8 +746,7 @@ function lose() {
 //  ADD NUMBERS (finite pool)
 // ═══════════════════════════════════════════════════════════════════
 
-/** Manual "Add". Pulls numbers from the finite pool.
- *  Каждый 3-й клик показывает рекламу и начисляет очки. */
+/** Manual "Add". Pulls numbers from the finite pool. */
 function handleAdd() {
   if (!active || animating) return;
 
@@ -773,31 +758,9 @@ function handleAdd() {
     return;
   }
 
-  addClickCounter++;
   hideNoMovesBanner();
   $status.innerHTML = '';
-
-  if (addClickCounter % 3 === 0) {
-    // Каждый 3-й клик — показываем рекламу
-    $msg.className = 'info';
-    $msg.textContent = '⏳ Загружаем рекламу...';
-    animating = true;
-
-    showYandexAd().then(function (rewarded) {
-      if (rewarded) {
-        shufflePoints += 3;
-        if (shufflePoints > 0) $shuffleBtn.classList.remove('hidden');
-        $msg.className = 'info';
-        $msg.textContent = '🎬 Спасибо за просмотр! +3 🔀 очка';
-      } else {
-        $msg.textContent = '❌ Реклама не доступна';
-      }
-      // Всё равно добавляем цифры
-      doAddNumbers();
-    });
-  } else {
-    doAddNumbers();
-  }
+  doAddNumbers();
 }
 
 /** Внутренняя функция: добавляет новые цифры на поле */
@@ -838,140 +801,7 @@ function doAddNumbers() {
       $msg.textContent = 'Цифры добавлены! Выберите две соседние цифры.';
     }
 
-    maybeShowInterstitial();
   }, 1500);
-}
-
-// ═══════════════════════════════════════════════════════════════════
-//  ADS (Yandex Mobile Ads: нативный SDK + web-RTB fallback)
-// ═══════════════════════════════════════════════════════════════════
-
-// Web-RTB баннер (fallback, когда нативный плагин недоступен)
-const YANDEX_AD_BLOCK_ID = 'R-M-19419839-1';
-
-// Нативные рекламные блоки Yandex Mobile Ads SDK.
-// ЗАМЕНИТЕ на боевые unit-id из кабинета «Яндекс Реклама для разработчиков».
-const REWARDED_AD_UNIT_ID = 'R-M-19419839-1';
-const INTERSTITIAL_AD_UNIT_ID = 'demo-interstitial-yandex';
-
-/** Доступен ли нативный плагин YandexAds (в Android-приложении). */
-function nativeAds() {
-  const C = window.Capacitor;
-  if (C && C.Plugins && C.Plugins.YandexAds) return C.Plugins.YandexAds;
-  return null;
-}
-
-/** Инициализация нативного SDK (вызывать один раз при старте). */
-function initNativeAds() {
-  const p = nativeAds();
-  if (!p || typeof p.initialize !== 'function') return;
-  try { p.initialize({}).catch(function () {}); } catch (e) {}
-}
-
-/** Нативное rewarded-видео. Promise<boolean> — награда получена. */
-function showRewardedNative(adUnitId) {
-  const p = nativeAds();
-  if (!p || typeof p.showRewarded !== 'function') return Promise.resolve(null);
-  return p.showRewarded({ adUnitId: adUnitId })
-    .then(function (res) { return !!(res && res.rewarded); })
-    .catch(function () { return false; });
-}
-
-/** Нативный interstitial. Promise<boolean> — был ли показан. */
-function showInterstitialNative(adUnitId) {
-  const p = nativeAds();
-  if (!p || typeof p.showInterstitial !== 'function') return Promise.resolve(false);
-  return p.showInterstitial({ adUnitId: adUnitId })
-    .then(function (res) { return !!(res && res.shown); })
-    .catch(function () { return false; });
-}
-
-/** Общая точка показа rewarded-рекламы.
- *  Если доступен нативный SDK — используем rewarded-видео,
- *  иначе возвращаемся к web-RTB баннеру. */
-function showYandexAd() {
-  if (nativeAds()) {
-    return showRewardedNative(REWARDED_AD_UNIT_ID);
-  }
-  return showWebRtbAd();
-}
-
-/** Fallback: показ web-RTB баннера.
- *  Возвращает Promise true — просмотр засчитан, false — ошибка/timeout.
- *  Timeout 10 секунд. */
-function showWebRtbAd() {
-  return new Promise(function (resolve) {
-    let resolved = false;
-    const $adContainer = document.getElementById('adContainer');
-
-    function done(result) {
-      if (resolved) return;
-      resolved = true;
-      if ($adContainer) $adContainer.classList.add('hidden');
-      resolve(result);
-    }
-
-    // Timeout 10 сек
-    const timer = setTimeout(function () {
-      console.warn('Yandex RTB timeout');
-      done(false);
-    }, 10000);
-
-    if (!$adContainer) {
-      clearTimeout(timer);
-      done(false);
-      return;
-    }
-
-    // Показываем overlay (баннер будет отрендерен внутрь)
-    $adContainer.classList.remove('hidden');
-
-    if (typeof Ya === 'undefined' || !Ya.Context || !Ya.Context.AdvManager) {
-      console.warn('Yandex RTB not available');
-      setTimeout(function () {
-        clearTimeout(timer);
-        done(false);
-      }, 2000);
-      return;
-    }
-
-    try {
-      console.log('Yandex RTB rendering banner...');
-
-      window.yaContextCb.push(function () {
-        Ya.Context.AdvManager.render({
-          blockId: YANDEX_AD_BLOCK_ID,
-          renderTo: 'yandex_rtb_R-M-19419839-1',
-          onRender: function () {
-            console.log('Yandex RTB banner rendered');
-            clearTimeout(timer);
-            // Ждём 3 сек чтобы пользователь увидел баннер
-            setTimeout(function () { done(true); }, 3000);
-          },
-          onError: function () {
-            console.warn('Yandex RTB banner error');
-            clearTimeout(timer);
-            setTimeout(function () { done(false); }, 2000);
-          }
-        });
-      });
-    } catch (e) {
-      console.warn('Yandex RTB render error:', e);
-      clearTimeout(timer);
-      done(false);
-    }
-  });
-}
-
-// ── Interstitial с частотным капом ──
-let lastInterstitialAt = 0;
-function maybeShowInterstitial() {
-  if (!nativeAds()) return;
-  const now = Date.now();
-  if (now - lastInterstitialAt < 120000) return;      // не чаще 1 раза в 2 минуты
-  if (iteration < 4 || iteration % 2 !== 0) return;   // каждую 2-ю итерацию, начиная с 4-й
-  lastInterstitialAt = now;
-  showInterstitialNative(INTERSTITIAL_AD_UNIT_ID);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1031,8 +861,6 @@ function reset() {
 
 function doReset() {
   $overlay.classList.remove('show');
-  const $adC = document.getElementById('adContainer');
-  if ($adC) $adC.classList.add('hidden');
   $noMoves.classList.add('hidden');
   $gameOver.classList.add('hidden');
   $confirmReset.classList.add('hidden');
@@ -1043,7 +871,6 @@ function doReset() {
   animating = false;
   iterPending = false;
   shufflePoints = 0;
-  addClickCounter = 0;
   score = 0;
   combo = 0;
   dailyMode = false;
@@ -1081,7 +908,6 @@ function startDaily() {
   animating = false;
   iterPending = false;
   shufflePoints = 0;
-  addClickCounter = 0;
   score = 0;
   combo = 0;
   dailyMode = true;
@@ -1214,7 +1040,6 @@ $tutorialStart.addEventListener('click', function () {
 updateModeButton();
 updateSoundBtn();
 updateDailyBtn();
-initNativeAds();
 reset();
 showTutorial();
 
