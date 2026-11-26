@@ -109,6 +109,7 @@ export function replayDaily(day, log) {
       combo = 0;
       removeEmptyRows(cells);
       const copies = cells.filter((c) => c !== null);
+      while (cells.length && cells[cells.length - 1] === null) cells.pop(); // сразу за последней цифрой
       if (cells.length + copies.length > MAX_CELLS) return { ok: false, error: 'field_too_big', at: i };
       for (const d of copies) cells.push(d);
       continue;

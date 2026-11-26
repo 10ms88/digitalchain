@@ -276,10 +276,12 @@ function seededShuffle(arr, seed) {
   return a;
 }
 
-/** «Добавить»: дописать в конец копии всех оставшихся на поле цифр (в порядке чтения). */
+/** «Добавить»: дописать копии всех оставшихся цифр (в порядке чтения) сразу за последней цифрой. */
 function addRemaining() {
   const copies = [];
   for (const c of cells) if (c !== null) copies.push({ digit: c.digit, groupId: uid++, origValue: c.digit });
+  // копии идут сразу за последней цифрой — пустые клетки в конце поля заполняются
+  while (cells.length && cells[cells.length - 1] === null) cells.pop();
   const start = cells.length;
   for (const c of copies) cells.push(c);
   justAdded = new Set();
