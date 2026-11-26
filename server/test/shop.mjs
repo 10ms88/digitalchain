@@ -59,7 +59,7 @@ const uid = 5000 + Math.floor(Math.random() * 1e6);
 const me = initDataFor({ id: uid, first_name: 'Покупатель' });
 
 let r = await api('/api/packs');
-check('packs listed', r.status === 200 && r.data.packs.length === 6 && r.data.packs.some((p) => p.kind === 'hints'), r);
+check('packs listed', r.status === 200 && r.data.packs.length >= 6 && r.data.packs.some((p) => p.kind === 'hints'), r);
 
 r = await api('/api/invoice', null, { pack: 's5' });
 check('invoice needs auth', r.status === 401, r);

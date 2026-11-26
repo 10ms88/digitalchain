@@ -40,7 +40,7 @@
     <div class="chips">
       <span class="chip" title="Время"><i data-icon="clock"></i><b id="timeDisplay">00:00</b></span>
       <span class="chip" title="Цифр на поле"><i data-icon="grid"></i><b id="cellDisplay">0</b></span>
-      <span class="chip" title="Чисел в пуле"><i data-icon="layers"></i><b id="poolDisplay">0</b></span>
+      <span class="chip" title="Сколько раз добавляли цифры"><i data-icon="layers"></i><b id="poolDisplay">0</b></span>
     </div>
   </section>
 
@@ -89,7 +89,7 @@
     <ul>
       <li>Убирайте пары <b>соседних</b> цифр: <b>одинаковые</b> или <b>в сумме 10</b>.</li>
       <li>Соседние — без цифр между ними в строке, в столбце или через перенос строки.</li>
-      <li>Нет ходов — жмите «Добавить». Пул чисел ограничен.</li>
+      <li>Нет ходов — жмите «Добавить»: все оставшиеся цифры допишутся в конец поля.</li>
       <li>За каждую убранную строку — <b>+1 🔀</b>. Перемешивание меняет цифры местами, когда ходов нет.</li>
       <li>Очистите поле целиком, чтобы победить.</li>
     </ul>
@@ -148,6 +148,7 @@
     <p id="leadersHint" class="leaders-hint"></p>
     <ol id="leadersList" class="leaders"></ol>
     <div id="leadersMe" class="leaders-me hidden"></div>
+    <div id="leaderOffer" class="leader-offer hidden"></div>
     <button id="leadersClose" class="btn">Закрыть</button>
   </div>
 </div>

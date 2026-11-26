@@ -84,12 +84,14 @@ function fx(kind) {
 
 const NUMBER_POOL = [1,2,3,4,5,6,7,8,9,1,11,12,13,14,15,16,17,18,19];
 const COLS = 10;
-const ADD_BATCH = 6;
+const MAX_CELLS = 1000; // технический предел поля: «Добавить» удваивает оставшиеся цифры
 const AD_REWARD = 3;
 const HUES = [0, 30, 55, 120, 170, 210, 240, 300, 330, 15];
 
 let cells = [];          // { digit, groupId, origValue } | null
-let pool = [];
+let moveLog = [];
+let leaderSteps = null;    // ходы лидера дня (без 'x'), если игрок проходит по ним
+let leaderIdx = 0;          // запись ходов: p<a>,<b> | a | s<seed> | x
 let selPos = null;
 let iteration = 1;
 let moves = 0;
@@ -274,13 +276,27 @@ function seededShuffle(arr, seed) {
   return a;
 }
 
-function addFromPool() {
-  const batch = pool.splice(0, ADD_BATCH);
+/** «Добавить»: дописать в конец копии всех оставшихся на поле цифр (в порядке чтения). */
+function addRemaining() {
+  const copies = [];
+  for (const c of cells) if (c !== null) copies.push({ digit: c.digit, groupId: uid++, origValue: c.digit });
   const start = cells.length;
-  for (const v of batch) cells.push.apply(cells, numberToCells(v));
+  for (const c of copies) cells.push(c);
   justAdded = new Set();
   for (let p = start; p < cells.length; p++) justAdded.add(p);
-  return batch.length;
+  return copies.length;
+}
+
+/** Генератор для перемешивания (mulberry32) — такой же на сервере, чтобы партию можно было проиграть заново. */
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 function removeEmptyRows() {
@@ -303,9 +319,10 @@ function persist() {
   const snap = {
     v: 1,
     cells: cells.map(function (c) { return c ? [c.digit, c.groupId, c.origValue] : 0; }),
-    pool: pool, iteration: iteration, moves: moves, seconds: seconds, score: score,
+    log: moveLog.join(' '), iteration: iteration, moves: moves, seconds: seconds, score: score,
     shufflePoints: shufflePoints, uid: uid, active: active,
     dailyMode: dailyMode, dailyKey: dailyKey, guided: guided, gid: gameId,
+    leader: leaderSteps ? leaderSteps.join(' ') : '', lidx: leaderIdx,
   };
   try { localStorage.setItem(KEY.state, JSON.stringify(snap)); } catch (e) { /* ignore */ }
 }
@@ -313,12 +330,12 @@ function persist() {
 function restore() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY.state) || 'null');
-    if (!s || s.v !== 1 || !s.active || !Array.isArray(s.cells) || !Array.isArray(s.pool)) return false;
+    if (!s || s.v !== 1 || !s.active || !Array.isArray(s.cells)) return false;
     cells = s.cells.map(function (c) {
       return Array.isArray(c) ? { digit: c[0], groupId: c[1], origValue: c[2] } : null;
     });
     if (countNonEmpty() === 0) return false;
-    pool = s.pool;
+    moveLog = typeof s.log === 'string' && s.log ? s.log.split(' ') : [];
     iteration = s.iteration | 0 || 1;
     moves = s.moves | 0;
     seconds = s.seconds | 0;
@@ -329,6 +346,8 @@ function restore() {
     dailyKey = s.dailyKey || '';
     guided = !!s.guided;
     gameId = typeof s.gid === 'string' ? s.gid : newGid();
+    leaderSteps = typeof s.leader === 'string' && s.leader ? s.leader.split(' ') : null;
+    leaderIdx = s.lidx | 0;
     combo = 0;
     active = true;
     return true;
@@ -429,21 +448,22 @@ function updateStats() {
   $('scoreDisplay').textContent = score;
   $('highDisplay').textContent = Math.max(highScore, score);
   $('cellDisplay').textContent = countNonEmpty();
-  $('poolDisplay').textContent = pool.length;
+  $('poolDisplay').textContent = iteration - 1;
   $('timeDisplay').textContent = formatTime(seconds);
   $('shuffleDisplay').textContent = totalShuffles();
-  $('addCount').textContent = pool.length;
+  $('addCount').textContent = '+' + countNonEmpty();
   const ads = P.adsAvailable();
   const shop = shopAvailable();
-  $shuffleBtn.classList.toggle('hidden', totalShuffles() <= 0 && !ads && !shop);
-  $shuffleBtn.disabled = (totalShuffles() <= 0 && !shop) || !active;
+  const leaderShuffle = leaderNext() && leaderNext()[0] === 's';
+  $shuffleBtn.classList.toggle('hidden', totalShuffles() <= 0 && !ads && !shop && !leaderShuffle);
+  $shuffleBtn.disabled = (totalShuffles() <= 0 && !shop && !leaderShuffle) || !active;
   $('shopBtn').classList.toggle('hidden', !shop);
   const $hint = $('hintBtn');
   $hint.classList.toggle('hidden', !shop && hintCredits <= 0 && !guided);
   $hint.classList.toggle('guided', guided);
   $hint.disabled = !active;
   $('hintCount').textContent = guided ? '🧭' : hintCredits;
-  $addBtn.disabled = pool.length === 0 || !active;
+  $addBtn.disabled = !active;
   $adBtn.classList.toggle('hidden', !ads);
   $adBtn.disabled = !active;
   $dailyBadge.classList.toggle('hidden', !dailyMode);
@@ -530,6 +550,7 @@ function handleClick(pos) {
   if (!areAdjacent(selPos, pos) || !digitsMatch(dA, dB)) {
     const notAdj = !areAdjacent(selPos, pos);
     combo = 0;
+    moveLog.push('x');
     fx('error');
     selPos = null;
     render();
@@ -549,6 +570,7 @@ function handleClick(pos) {
 
 function removePair(pA, pB) {
   animating = true;
+  moveLog.push('p' + pA + ',' + pB);
   const dA = cells[pA].digit;
   const dB = cells[pB].digit;
   const rects = [];
@@ -590,12 +612,8 @@ function evaluateState() {
   if (!active) return;
   if (countNonEmpty() === 0) { win(); return; }
   if (hasMoves()) { $noMoves.classList.add('hidden'); return; }
-  if (pool.length === 0 && totalShuffles() === 0) {
-    lose();
-  } else {
-    $noMoves.classList.remove('hidden');
-    setMsg('info', pool.length ? 'Ходов нет — нажмите «+ Добавить»' : 'Ходов нет — перемешайте поле 🔀');
-  }
+  $noMoves.classList.remove('hidden');
+  setMsg('info', 'Ходов нет — нажмите «Добавить»: оставшиеся цифры допишутся в конец');
 }
 
 function finish(won) {
@@ -657,11 +675,12 @@ function shareResult() {
 
 function handleAdd() {
   if (!active || animating) return;
-  if (pool.length === 0) {
+  if (cells.length + countNonEmpty() > MAX_CELLS) {
     fx('error');
-    setMsg('info', 'Пул пуст — доиграйте оставшиеся цифры или перемешайте 🔀');
+    setMsg('info', 'Поле слишком большое — уберите несколько пар или перемешайте 🔀');
     return;
   }
+  moveLog.push('a');
   animating = true;
   selPos = null;
   combo = 0;
@@ -672,7 +691,7 @@ function handleAdd() {
     $overlay.classList.remove('show');
     iteration++;
     removeEmptyRows();
-    addFromPool();
+    addRemaining();
     animating = false;
     fx('add');
     render();
@@ -685,19 +704,27 @@ function handleAdd() {
   }, 700);
 }
 
-function shuffle() {
+function shuffle(forcedSeed, free) {
+  if (typeof forcedSeed === 'object') forcedSeed = undefined; // вызов из обработчика клика
   if (!active || animating) return;
-  if (totalShuffles() <= 0) { if (shopAvailable()) openShop(); return; }
+  if (!free && totalShuffles() <= 0) { if (shopAvailable()) openShop(); return; }
   const positions = [];
   const values = [];
   for (let p = 0; p < cells.length; p++) {
     if (cells[p] !== null) { positions.push(p); values.push(cells[p]); }
   }
   if (positions.length < 2) return;
-  const mixed = shuffleArray(values);
-  positions.forEach(function (p, i) { cells[p] = mixed[i]; });
+  const seed = (forcedSeed !== undefined ? forcedSeed : Math.floor(Math.random() * 4294967296)) >>> 0;
+  const rng = mulberry32(seed);
+  for (let i = values.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const t = values[i]; values[i] = values[j]; values[j] = t;
+  }
+  positions.forEach(function (p, i) { cells[p] = values[i]; });
+  moveLog.push('s' + seed);
 
-  if (shufflePoints > 0) shufflePoints--;
+  if (free) { /* ход лидера: перемешивание входит в купленное решение */ }
+  else if (shufflePoints > 0) shufflePoints--;
   else { bonusShuffles--; saveSynced(KEY.bonus, bonusShuffles); }
   combo = 0;
   selPos = null;
@@ -813,7 +840,8 @@ function submitResult(won, abandoned) {
   if (!abandoned) $rank.classList.add('hidden');
   if (!canSubmit() || moves <= 0) return;
   const list = loadPending();
-  list.push({ score: score, seconds: seconds, moves: moves, won: !!won, daily: dailyMode, day: dailyKey || undefined, gid: gameId });
+  list.push({ score: score, seconds: seconds, moves: moves, won: !!won, daily: dailyMode, day: dailyKey || undefined, gid: gameId,
+    log: dailyMode ? moveLog.join(' ') : undefined });
   savePending(list);
   const wasDaily = dailyMode;
   flushPending().then(function (res) {
@@ -869,6 +897,7 @@ function loadLeaders() {
   });
   $list.innerHTML = '<li class="state">Загрузка…</li>';
   $me.classList.add('hidden');
+  $('leaderOffer').classList.add('hidden');
   const req = ++leadersReq;
   const players = leadersBoard === 'players';
   const path = players ? '/api/players?sort=moves'
@@ -884,6 +913,7 @@ function loadLeaders() {
     } else {
       $list.innerHTML = data.top.map(function (r) { return leaderRow(toRow(r), r.id === MY_ID); }).join('');
     }
+    if (leadersBoard === 'daily') loadLeaderOffer(req);
     if (data.me && data.me.rank > data.top.length) {
       const mine = Object.assign({ rank: data.me.rank, id: MY_ID, name: (P.user && P.user.first_name) || 'Вы' }, data.me);
       $me.innerHTML = '<ol class="leaders">' + leaderRow(toRow(mine), true) + '</ol>';
@@ -896,6 +926,124 @@ function loadLeaders() {
     if (req !== leadersReq) return;
     $list.innerHTML = '<li class="state">Не удалось загрузить рейтинг. Проверьте интернет.</li>';
   });
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  ХОДЫ ЛИДЕРА ДНЯ (продаются за Stars; сервер хранит проверенную запись)
+// ═══════════════════════════════════════════════════════════════════
+
+function leaderNext() { return leaderSteps && leaderIdx < leaderSteps.length ? leaderSteps[leaderIdx] : null; }
+
+function loadLeaderOffer(req) {
+  const box = $('leaderOffer');
+  api('/api/leader?day=' + todayKey()).then(function (d) {
+    if (req !== leadersReq) return;
+    box.classList.remove('hidden');
+    box.className = 'leader-offer';
+    if (!d.exists) {
+      box.innerHTML = '<span>🏆 Сегодня задание дня ещё никто не прошёл — станьте лидером!</span>';
+    } else if (d.own) {
+      box.innerHTML = '<span>🏆 Вы — лидер дня! Вашу партию могут купить другие игроки.</span>';
+    } else if (d.unlocked) {
+      box.innerHTML = '<span>🏆 Лидер: ' + escapeHtml(d.name) + ' · ' + d.score + ' очков</span>' +
+        '<button class="btn primary" id="leaderPlay">Пройти по ходам лидера</button>';
+      $('leaderPlay').addEventListener('click', function () { startLeaderReplay(d.log); });
+    } else if (shopAvailable()) {
+      box.innerHTML = '<span>🏆 Лидер: ' + escapeHtml(d.name) + ' · ' + d.score + ' очков за ' + formatTime(d.seconds) + '</span>' +
+        '<button class="btn stars" id="leaderBuy">Купить ходы лидера · ⭐ 25</button>';
+      $('leaderBuy').addEventListener('click', buyLeader);
+    } else {
+      box.innerHTML = '<span>🏆 Лидер: ' + escapeHtml(d.name) + ' · ' + d.score + ' очков</span>';
+    }
+  }).catch(function () { /* без предложения */ });
+}
+
+function buyLeader() {
+  if (buying) return;
+  buying = true;
+  const day = todayKey();
+  const btn = $('leaderBuy');
+  if (btn) { btn.disabled = true; btn.textContent = 'Открываем оплату…'; }
+  api('/api/invoice', { pack: 'lead', day: day })
+    .then(function (d) { return P.openInvoice(d.link); })
+    .then(function (status) {
+      if (status !== 'paid' && status !== 'pending') {
+        if (btn) { btn.disabled = false; btn.textContent = status === 'cancelled' ? 'Купить ходы лидера · ⭐ 25' : 'Не удалось оплатить — ещё раз'; }
+        return;
+      }
+      if (btn) btn.textContent = 'Оплата прошла, открываем…';
+      let left = 8;
+      const poll = function () {
+        return api('/api/leader?day=' + day).then(function (d) {
+          if (d.unlocked && d.log !== undefined) { startLeaderReplay(d.log); return; }
+          if (left-- > 0) return new Promise(function (res) { setTimeout(res, 1500); }).then(poll);
+          if (btn) btn.textContent = 'Оплачено. Откройте вкладку позже.';
+        });
+      };
+      return poll();
+    })
+    .catch(function () { if (btn) { btn.disabled = false; btn.textContent = 'Магазин недоступен'; } })
+    .finally(function () { buying = false; });
+}
+
+function startLeaderReplay(log) {
+  const steps = String(log || '').split(/\s+/).filter(function (t) { return t && t !== 'x'; });
+  if (!steps.length) return;
+  const go = function () {
+    startDaily();
+    leaderSteps = steps;
+    leaderIdx = 0;
+    persist();
+    showToast('🏆 Ходы лидера');
+    showLeaderStep();
+  };
+  if (gameInProgress()) askConfirm('Начать задание дня заново?', 'Текущая партия будет потеряна. Задание дня начнётся с начала — по ходам лидера.', 'Начать', go);
+  else { closeAllModals(); go(); }
+}
+
+function showLeaderStep() {
+  const t = leaderNext();
+  if (!t || !active) return;
+  const n = leaderIdx + 1, total = leaderSteps.length;
+  if (t === 'a') {
+    $addBtn.classList.add('hint-pulse');
+    setMsg('info', '🏆 Ход ' + n + ' из ' + total + ': нажмите «Добавить»');
+  } else if (t[0] === 's') {
+    updateStats();
+    $shuffleBtn.classList.add('hint-pulse');
+    setMsg('info', '🏆 Ход ' + n + ' из ' + total + ': нажмите 🔀 (бесплатно)');
+  } else {
+    const m = /^p(\d+),(\d+)$/.exec(t);
+    if (!m) { leaderSteps = null; return; }
+    hintShown = { type: 'pair', a: Number(m[1]), b: Number(m[2]) };
+    selPos = null;
+    render();
+    const ca = cells[hintShown.a], cb = cells[hintShown.b];
+    setMsg('info', '🏆 Ход ' + n + ' из ' + total + ': уберите ' + (ca ? ca.digit : '?') + ' и ' + (cb ? cb.digit : '?'));
+    const el = cellEl(hintShown.a);
+    if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
+function followLeader(move) {
+  const t = leaderNext();
+  if (!t) { leaderSteps = null; return; }
+  let ok = false;
+  if (move.type === 'add') ok = t === 'a';
+  else if (move.type === 'shuffle') ok = t[0] === 's';
+  else if (move.type === 'pair') {
+    const m = /^p(\d+),(\d+)$/.exec(t);
+    ok = !!m && ((+m[1] === move.a && +m[2] === move.b) || (+m[1] === move.b && +m[2] === move.a));
+  }
+  if (!ok) {
+    leaderSteps = null;
+    setMsg('info', 'Вы пошли своим путём — подсказки лидера выключены');
+    persist();
+    return;
+  }
+  leaderIdx++;
+  persist();
+  if (active) setTimeout(showLeaderStep, 200);
 }
 
 function openLeaders(board) {
@@ -1053,10 +1201,10 @@ let hintShown = null;   // { type: 'pair', a, b } | { type: 'add' }
 let planCache = null;   // { plan, won, key } — план, действительный для позиции key
 
 function boardDigits() { return cells.map(function (c) { return c ? c.digit : 0; }); }
-function positionKey(digits, poolLen) { return poolLen + ':' + digits.join(''); }
+function positionKey(digits) { return digits.join(''); }
 
 function runSolver() {
-  const input = { cells: boardDigits(), pool: pool.slice(), budgetMs: HINT_BUDGET_MS, id: ++solveSeq };
+  const input = { cells: boardDigits(), budgetMs: HINT_BUDGET_MS, id: ++solveSeq };
   if (!solverWorker && typeof Worker === 'function') {
     try { solverWorker = new Worker('solver.js'); } catch (e) { solverWorker = null; }
   }
@@ -1073,7 +1221,7 @@ function runSolver() {
 
 /** План для текущей позиции: из кэша, если игрок шёл по нему, иначе — новый расчёт. */
 function currentPlan() {
-  const key = positionKey(boardDigits(), pool.length);
+  const key = positionKey(boardDigits());
   if (planCache && planCache.key === key && planCache.plan.length) return Promise.resolve(planCache);
   return runSolver().then(function (res) {
     if (!res) return null;
@@ -1095,7 +1243,7 @@ function advancePlanCache(move) {
 }
 function syncPlanKey() {
   if (planCache && planCache.pending) {
-    planCache.key = positionKey(boardDigits(), pool.length);
+    planCache.key = positionKey(boardDigits());
     planCache.pending = false;
   }
 }
@@ -1103,6 +1251,7 @@ function syncPlanKey() {
 function clearHint() {
   hintShown = null;
   $addBtn.classList.remove('hint-pulse');
+  $shuffleBtn.classList.remove('hint-pulse');
 }
 
 function requestHint() {
@@ -1150,6 +1299,7 @@ function afterMove(move) {
   advancePlanCache(move);
   clearHint();
   syncPlanKey();
+  if (leaderSteps) followLeader(move);
   if (guided && active && !animating) setTimeout(requestHint, 250);
 }
 
@@ -1171,6 +1321,7 @@ function activateGuided() {
 
 function resetState() {
   if (active && moves > 0) submitResult(false, true);
+  moveLog = [];
   gameId = newGid();
   stopTimer();
   closeAllModals();
@@ -1187,6 +1338,8 @@ function resetState() {
   active = true;
   animating = false;
   guided = false;
+  leaderSteps = null;
+  leaderIdx = 0;
   planCache = null;
   clearHint();
 }
@@ -1197,7 +1350,6 @@ function newGame() {
   dailyKey = '';
   cells = [];
   for (const v of NUMBER_POOL) cells.push.apply(cells, numberToCells(v));
-  pool = shuffleArray(NUMBER_POOL.concat(NUMBER_POOL));
   render();
   setMsg('info', 'Новая игра! Убирайте соседние пары: одинаковые или сумма 10.');
   startTimer();
@@ -1211,7 +1363,6 @@ function startDaily() {
   const seed = hashSeed(dailyKey);
   cells = [];
   for (const v of seededShuffle(NUMBER_POOL, seed)) cells.push.apply(cells, numberToCells(v));
-  pool = seededShuffle(NUMBER_POOL.concat(NUMBER_POOL), seed ^ 0x9e3779b9);
   render();
   setMsg('info', '📅 Задание дня: у всех одинаковое поле. Очистите его целиком!');
   startTimer();
@@ -1321,7 +1472,12 @@ $grid.addEventListener('click', function (e) {
   if (el && el.dataset.pos !== undefined) handleClick(+el.dataset.pos);
 });
 $addBtn.addEventListener('click', handleAdd);
-$shuffleBtn.addEventListener('click', shuffle);
+$shuffleBtn.addEventListener('click', function () {
+  const next = leaderNext();
+  if (next && next[0] === 's') shuffle(Number(next.slice(1)), true);
+  else shuffle();
+});
+$dailyBadge.addEventListener('click', function () { openLeaders('daily'); });
 $('shopBtn').addEventListener('click', function () { openShop(); });
 $('hintBtn').addEventListener('click', requestHint);
 $('shopClose').addEventListener('click', function () {
@@ -1365,6 +1521,7 @@ if (restore()) {
   render();
   setMsg('info', guided ? '🧭 Решение партии включено' : 'С возвращением! Продолжаем партию.');
   if (guided) setTimeout(requestHint, 400);
+  if (leaderSteps) setTimeout(showLeaderStep, 400);
   startTimer();
   evaluateState();
 } else {

@@ -9,13 +9,14 @@
 // Подпись проверяется секретом BOT_TOKEN, поэтому подделать чужого игрока нельзя.
 
 import { getPacks, postInvoice, postClaim, handleWebhook } from './shop.js';
+import { saveDailyReplay, getLeader, hasUnlocked } from './leader.js';
 
 const TOP_LIMIT = 50;
 const AUTH_MAX_AGE = 24 * 60 * 60; // initData старше суток не принимаем
 
-// Пределы, заложенные правилами игры: 84 цифры → не больше 42 ходов,
-// за ход 10 + 5 × серия очков.
-const MAX_MOVES = 42;
+// «Добавить» не ограничено, поэтому ходов может быть много; предел — от размера поля.
+// За ход 10 + 5 × серия очков.
+const MAX_MOVES = 5000;
 function maxScoreFor(moves) { return 10 * moves + 5 * moves * (moves + 1) / 2; }
 
 export default {
@@ -32,6 +33,8 @@ export default {
         res = await postScore(request, env);
       } else if (url.pathname === '/api/players' && request.method === 'GET') {
         res = await getPlayers(url, request, env);
+      } else if (url.pathname === '/api/leader' && request.method === 'GET') {
+        res = await getLeader(url, request, env, authUser, isRecentDay);
       } else if (url.pathname === '/api/packs' && request.method === 'GET') {
         res = getPacks(env);
       } else if (url.pathname === '/api/invoice' && request.method === 'POST') {
@@ -93,9 +96,25 @@ async function postScore(request, env) {
   }
 
   const boards = ['classic'];
+  let dailyScore = score, dailyMoves = moves, dailyError = null;
   if (body.daily) {
     if (!isRecentDay(body.day)) return json({ error: 'bad_day' }, 422);
-    boards.push('daily:' + body.day);
+    if (await hasUnlocked(env, user.id, body.day)) {
+      // Купил ходы лидера на этот день — партия не идёт в таблицу дня и не может стать лидерской
+      dailyError = 'leader_moves_purchased';
+    } else if (typeof body.log === 'string') {
+      // Запись ходов: сервер сам проигрывает партию и считает очки задания дня
+      const rep = await saveDailyReplay(env, user, displayName(user), body.day, body.log, seconds);
+      if (rep.ok) {
+        dailyScore = rep.score;
+        dailyMoves = rep.moves;
+        boards.push('daily:' + body.day);
+      } else {
+        dailyError = rep.error;
+      }
+    } else {
+      dailyError = 'log_required'; // без записи ходов результат дня не проверить
+    }
   }
 
   const name = displayName(user);
@@ -130,14 +149,17 @@ async function postScore(request, env) {
     'moves = players.moves + CASE WHEN ' + same + ' THEN 0 ELSE excluded.moves END, ' +
     'last_gid = excluded.last_gid, updated_at = excluded.updated_at'
   ).bind(user.id, name, user.username || null, body.won ? 1 : 0, moves, gid, now);
-  const scoreStmts = score > 0
-    ? boards.map((b) => stmt.bind(b, user.id, name, user.username || null, score, seconds, moves, now))
-    : [];
+  const scoreStmts = boards
+    .map((b) => b.startsWith('daily:')
+      ? { b, sc: dailyScore, mv: dailyMoves }
+      : { b, sc: score, mv: moves })
+    .filter((x) => x.sc > 0)
+    .map((x) => stmt.bind(x.b, user.id, name, user.username || null, x.sc, seconds, x.mv, now));
   await env.DB.batch(scoreStmts.concat([playerStmt]));
 
   const ranks = {};
   if (score > 0) for (const b of boards) ranks[b.startsWith('daily:') ? 'daily' : 'classic'] = await rankOf(env, b, user.id);
-  return json({ ok: true, ranks });
+  return json({ ok: true, ranks, dailyError: dailyError || undefined });
 }
 
 async function getPlayers(url, request, env) {

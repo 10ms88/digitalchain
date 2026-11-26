@@ -27,6 +27,32 @@ CREATE TABLE IF NOT EXISTS players (
 
 CREATE INDEX IF NOT EXISTS idx_players_moves ON players (moves DESC);
 
+-- Записи партий задания дня (ходы проверены сервером). Хранится лучшая партия игрока за день:
+-- сначала победная, затем больше очков, затем быстрее.
+CREATE TABLE IF NOT EXISTS replays (
+  day        TEXT    NOT NULL,
+  user_id    INTEGER NOT NULL,
+  name       TEXT    NOT NULL,
+  won        INTEGER NOT NULL,
+  score      INTEGER NOT NULL,
+  seconds    INTEGER NOT NULL,
+  moves      INTEGER NOT NULL,
+  log        TEXT    NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (day, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_replays_leader ON replays (day, won DESC, score DESC, seconds ASC);
+
+-- Купленные «ходы лидера»: какой день открыт покупкой (purchase_id → purchases.id).
+CREATE TABLE IF NOT EXISTS leader_unlocks (
+  purchase_id TEXT    PRIMARY KEY,
+  user_id     INTEGER NOT NULL,
+  day         TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_leader_unlocks_user ON leader_unlocks (user_id, day);
+
 -- Покупки 🔀 за Telegram Stars.
 -- status: pending → paid (→ refunded). claimed_at — когда 🔀 выданы в игру.
 CREATE TABLE IF NOT EXISTS purchases (

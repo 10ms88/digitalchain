@@ -17,14 +17,16 @@ export const PACKS = {
   h5:   { kind: 'hints',     amount: 5,  stars: 10, title: '5 подсказок' },
   h20:  { kind: 'hints',     amount: 20, stars: 30, title: '20 подсказок' },
   sol1: { kind: 'solutions', amount: 1,  stars: 40, title: 'Решение партии' },
+  lead: { kind: 'leader',    amount: 1,  stars: 25, title: 'Ходы лидера дня' },
 };
 
 const KIND_TEXT = {
   shuffles: (n) => '🔀 × ' + n + ' для игры «Цифровая цепочка». Перемешивания не сгорают и копятся между партиями.',
   hints: (n) => '💡 × ' + n + ': каждая подсказка показывает лучший следующий ход по алгоритму прохождения. Не сгорают.',
   solutions: () => '🧭 Решение партии: игра ведёт вас ход за ходом до конца партии. Включается в любой момент.',
+  leader: () => '🏆 Победная партия лидера задания дня — ход за ходом. Пройдите задание так же, как лидер.',
 };
-const KIND_EMOJI = { shuffles: '🔀', hints: '💡', solutions: '🧭' };
+const KIND_EMOJI = { shuffles: '🔀', hints: '💡', solutions: '🧭', leader: '🏆' };
 
 export function getPacks() {
   return json({
@@ -43,7 +45,18 @@ export async function postInvoice(request, env, authUser) {
   const pack = PACKS[body && body.pack];
   if (!pack) return json({ error: 'bad_pack' }, 400);
 
+  // Ходы лидера: продаются на конкретный день, и только если лидер (победная партия) есть
+  if (pack.kind === 'leader') {
+    if (!isRecentDayLocal(body.day)) return json({ error: 'bad_day' }, 400);
+    const leader = await env.DB.prepare('SELECT user_id FROM replays WHERE day = ?1 AND won = 1 LIMIT 1').bind(body.day).first();
+    if (!leader) return json({ error: 'no_leader' }, 409);
+  }
+
   const id = crypto.randomUUID();
+  if (pack.kind === 'leader') {
+    await env.DB.prepare('INSERT INTO leader_unlocks (purchase_id, user_id, day) VALUES (?1, ?2, ?3)')
+      .bind(id, user.id, body.day).run();
+  }
   await env.DB.prepare(
     `INSERT INTO purchases (id, user_id, pack, stars, shuffles, status, created_at)
      VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)`
@@ -70,7 +83,7 @@ export async function postClaim(request, env, authUser) {
   const out = { shuffles: 0, hints: 0, solutions: 0, purchases: results.length };
   for (const row of results) {
     const kind = (PACKS[row.pack] && PACKS[row.pack].kind) || 'shuffles';
-    out[kind] += row.amount;
+    if (kind in out) out[kind] += row.amount;
   }
   return json(out);
 }
@@ -126,7 +139,9 @@ async function onPaid(env, message) {
   const kind = (PACKS[row.pack] && PACKS[row.pack].kind) || 'shuffles';
   await tg(env, 'sendMessage', {
     chat_id: message.chat.id,
-    text: kind === 'solutions'
+    text: kind === 'leader'
+      ? 'Спасибо за покупку! 🏆 Ходы лидера открыты — откройте задание дня в игре.'
+      : kind === 'solutions'
       ? 'Спасибо за покупку! 🧭 Решение партии уже ждёт вас в игре.'
       : 'Спасибо за покупку! +' + row.shuffles + ' ' + KIND_EMOJI[kind] + ' уже ждут вас в игре.',
     reply_markup: playKeyboard(env),
@@ -214,4 +229,10 @@ function json(data, status = 200) {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
   });
+}
+
+function isRecentDayLocal(day) {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const t = Date.parse(day + 'T12:00:00Z');
+  return Number.isFinite(t) && Math.abs(Date.now() - t) <= 2 * 24 * 60 * 60 * 1000;
 }
