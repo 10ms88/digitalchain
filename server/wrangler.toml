@@ -1,0 +1,17 @@
+name = "digitalchain-leaderboard"
+main = "src/worker.js"
+compatibility_date = "2024-11-01"
+workers_dev = true
+
+[vars]
+# Откуда разрешены запросы (адрес Mini App). localhost разрешён всегда.
+ALLOWED_ORIGINS = "https://10ms88.github.io"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "digitalchain"
+# Подставьте id из вывода `npx wrangler d1 create digitalchain`
+database_id = "7c9dd750-89b6-4a9c-8e64-e001712c02b8"
+
+# Секрет BOT_TOKEN задаётся командой `npx wrangler secret put BOT_TOKEN`
+# (локально — в файле .dev.vars, он не попадает в git).

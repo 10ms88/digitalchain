@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f80ff"/>
+      <stop offset="1" stop-color="#7b4dff"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#1a1050" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <rect width="640" height="360" fill="url(#bg)"/>
+  <circle cx="90" cy="40" r="150" fill="url(#glow)"/>
+  <circle cx="580" cy="330" r="170" fill="url(#glow)"/>
+
+  <!-- Звенья цепочки между плитками -->
+  <g fill="#ffffff" fill-opacity="0.75">
+    <rect x="139" y="113" width="22" height="10" rx="5"/>
+    <rect x="223" y="113" width="22" height="10" rx="5"/>
+    <rect x="307" y="113" width="22" height="10" rx="5"/>
+    <rect x="391" y="113" width="22" height="10" rx="5"/>
+    <rect x="475" y="113" width="22" height="10" rx="5"/>
+  </g>
+
+  <!-- Плитки: пары подсвечены одним цветом (3+7, 5=5, 2+8) -->
+  <g filter="url(#shadow)" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="46" text-anchor="middle">
+    <g transform="translate(75 83)">
+      <rect y="5" width="70" height="70" rx="18" fill="hsl(210,80%,82%)"/>
+      <rect width="70" height="70" rx="18" fill="hsl(210,90%,93%)"/>
+      <text x="35" y="52" fill="hsl(215,60%,32%)">3</text>
+    </g>
+    <g transform="translate(159 83)">
+      <rect y="5" width="70" height="70" rx="18" fill="hsl(210,80%,82%)"/>
+      <rect width="70" height="70" rx="18" fill="hsl(210,90%,93%)"/>
+      <text x="35" y="52" fill="hsl(215,60%,32%)">7</text>
+    </g>
+    <g transform="translate(243 83)">
+      <rect y="5" width="70" height="70" rx="18" fill="hsl(140,55%,78%)"/>
+      <rect width="70" height="70" rx="18" fill="hsl(140,70%,90%)"/>
+      <text x="35" y="52" fill="hsl(145,60%,26%)">5</text>
+    </g>
+    <g transform="translate(327 83)">
+      <rect y="5" width="70" height="70" rx="18" fill="hsl(140,55%,78%)"/>
+      <rect width="70" height="70" rx="18" fill="hsl(140,70%,90%)"/>
+      <text x="35" y="52" fill="hsl(145,60%,26%)">5</text>
+    </g>
+    <g transform="translate(411 83)">
+      <rect y="5" width="70" height="70" rx="18" fill="hsl(32,85%,80%)"/>
+      <rect width="70" height="70" rx="18" fill="hsl(32,95%,91%)"/>
+      <text x="35" y="52" fill="hsl(25,70%,32%)">2</text>
+    </g>
+    <g transform="translate(495 83)">
+      <rect y="5" width="70" height="70" rx="18" fill="hsl(32,85%,80%)"/>
+      <rect width="70" height="70" rx="18" fill="hsl(32,95%,91%)"/>
+      <text x="35" y="52" fill="hsl(25,70%,32%)">8</text>
+    </g>
+  </g>
+
+  <!-- Подписи пар -->
+  <g font-family="Segoe UI, Arial, sans-serif" font-weight="700" font-size="17" fill="#ffffff" fill-opacity="0.85" text-anchor="middle">
+    <text x="152" y="180">= 10</text>
+    <text x="320" y="180">пара</text>
+    <text x="488" y="180">= 10</text>
+  </g>
+
+  <text x="320" y="252" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="50" fill="#ffffff" letter-spacing="-0.5">Цифровая цепочка</text>
+  <text x="320" y="292" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="600" font-size="21" fill="#ffffff" fill-opacity="0.8">Убирайте пары: одинаковые или в сумме 10</text>
+</svg>

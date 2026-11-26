@@ -159,6 +159,7 @@ function init() {
 window.Platform = {
   inTelegram: inTelegram,
   user: inTelegram && tg.initDataUnsafe ? tg.initDataUnsafe.user || null : null,
+  initData: inTelegram ? tg.initData || '' : '',
   init: init,
   haptic: haptic,
   setBack: setBack,

@@ -1,0 +1,211 @@
+// Сервер таблицы лидеров «Цифровой цепочки» (Cloudflare Worker + D1).
+//
+// GET  /api/leaderboard?board=classic|daily&day=YYYY-MM-DD  — топ и место игрока
+// POST /api/score  { score, seconds, moves, won, daily, day } — сохранить результат
+//
+// Игрок определяется по Telegram initData из заголовка «Authorization: tma <initData>».
+// Подпись проверяется секретом BOT_TOKEN, поэтому подделать чужого игрока нельзя.
+
+const TOP_LIMIT = 50;
+const AUTH_MAX_AGE = 24 * 60 * 60; // initData старше суток не принимаем
+
+// Пределы, заложенные правилами игры: 84 цифры → не больше 42 ходов,
+// за ход 10 + 5 × серия очков.
+const MAX_MOVES = 42;
+function maxScoreFor(moves) { return 10 * moves + 5 * moves * (moves + 1) / 2; }
+
+export default {
+  async fetch(request, env) {
+    const cors = corsHeaders(request, env);
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+
+    const url = new URL(request.url);
+    try {
+      let res;
+      if (url.pathname === '/api/leaderboard' && request.method === 'GET') {
+        res = await getLeaderboard(url, request, env);
+      } else if (url.pathname === '/api/score' && request.method === 'POST') {
+        res = await postScore(request, env);
+      } else if (url.pathname === '/' || url.pathname === '/health') {
+        res = json({ ok: true });
+      } else {
+        res = json({ error: 'not_found' }, 404);
+      }
+      for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
+      return res;
+    } catch (e) {
+      console.error(e);
+      return json({ error: 'server_error' }, 500, cors);
+    }
+  },
+};
+
+// ─── Эндпоинты ──────────────────────────────────────────────────────
+
+async function getLeaderboard(url, request, env) {
+  const board = boardKey(url.searchParams.get('board'), url.searchParams.get('day'));
+  if (!board) return json({ error: 'bad_board' }, 400);
+
+  const { results } = await env.DB.prepare(
+    `SELECT user_id, name, username, score, seconds FROM scores
+     WHERE board = ?1 ORDER BY score DESC, seconds ASC, updated_at ASC LIMIT ?2`
+  ).bind(board, TOP_LIMIT).all();
+
+  const top = results.map((r, i) => ({
+    rank: i + 1, name: r.name, username: r.username, score: r.score, seconds: r.seconds, id: r.user_id,
+  }));
+
+  let me = null;
+  const user = await authUser(request, env);
+  if (user) me = await rankOf(env, board, user.id);
+
+  const total = (await env.DB.prepare('SELECT COUNT(*) AS n FROM scores WHERE board = ?1').bind(board).first()).n;
+  return json({ board, total, top, me });
+}
+
+async function postScore(request, env) {
+  const user = await authUser(request, env);
+  if (!user) return json({ error: 'unauthorized' }, 401);
+
+  let body;
+  try { body = await request.json(); } catch (e) { return json({ error: 'bad_json' }, 400); }
+
+  const score = int(body.score);
+  const seconds = int(body.seconds);
+  const moves = int(body.moves);
+  if (score === null || seconds === null || moves === null) return json({ error: 'bad_fields' }, 400);
+  if (moves < 0 || moves > MAX_MOVES || score < 0 || score > maxScoreFor(moves) || score < 15 * moves || seconds < 0) {
+    return json({ error: 'implausible' }, 422);
+  }
+
+  const boards = ['classic'];
+  if (body.daily) {
+    if (!isRecentDay(body.day)) return json({ error: 'bad_day' }, 422);
+    boards.push('daily:' + body.day);
+  }
+
+  const name = displayName(user);
+  const now = Date.now();
+  const stmt = env.DB.prepare(
+    `INSERT INTO scores (board, user_id, name, username, score, seconds, moves, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+     ON CONFLICT (board, user_id) DO UPDATE SET
+       name = excluded.name,
+       username = excluded.username,
+       score = CASE WHEN excluded.score > scores.score
+                     OR (excluded.score = scores.score AND excluded.seconds < scores.seconds)
+                    THEN excluded.score ELSE scores.score END,
+       seconds = CASE WHEN excluded.score > scores.score
+                     OR (excluded.score = scores.score AND excluded.seconds < scores.seconds)
+                    THEN excluded.seconds ELSE scores.seconds END,
+       moves = CASE WHEN excluded.score > scores.score THEN excluded.moves ELSE scores.moves END,
+       updated_at = CASE WHEN excluded.score > scores.score
+                     OR (excluded.score = scores.score AND excluded.seconds < scores.seconds)
+                    THEN excluded.updated_at ELSE scores.updated_at END`
+  );
+  await env.DB.batch(boards.map((b) => stmt.bind(b, user.id, name, user.username || null, score, seconds, moves, now)));
+
+  const ranks = {};
+  for (const b of boards) ranks[b.startsWith('daily:') ? 'daily' : 'classic'] = await rankOf(env, b, user.id);
+  return json({ ok: true, ranks });
+}
+
+async function rankOf(env, board, userId) {
+  const row = await env.DB.prepare(
+    'SELECT score, seconds, updated_at FROM scores WHERE board = ?1 AND user_id = ?2'
+  ).bind(board, userId).first();
+  if (!row) return null;
+  const better = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM scores WHERE board = ?1 AND (score > ?2
+       OR (score = ?2 AND seconds < ?3)
+       OR (score = ?2 AND seconds = ?3 AND updated_at < ?4))`
+  ).bind(board, row.score, row.seconds, row.updated_at).first();
+  return { rank: better.n + 1, score: row.score, seconds: row.seconds };
+}
+
+// ─── Проверка Telegram initData ─────────────────────────────────────
+// https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
+
+async function authUser(request, env) {
+  const header = request.headers.get('Authorization') || '';
+  if (!header.startsWith('tma ') || !env.BOT_TOKEN) return null;
+  const initData = header.slice(4);
+  const params = new URLSearchParams(initData);
+  const hash = params.get('hash');
+  if (!hash) return null;
+  params.delete('hash');
+
+  const dataCheckString = [...params.entries()]
+    .map(([k, v]) => k + '=' + v)
+    .sort()
+    .join('\n');
+
+  const secret = await hmac(enc('WebAppData'), enc(env.BOT_TOKEN));
+  const expected = toHex(await hmac(secret, enc(dataCheckString)));
+  if (!timingSafeEqual(expected, hash)) return null;
+
+  const authDate = Number(params.get('auth_date'));
+  if (!authDate || Date.now() / 1000 - authDate > AUTH_MAX_AGE) return null;
+
+  try {
+    const user = JSON.parse(params.get('user') || 'null');
+    return user && Number.isInteger(user.id) ? user : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function hmac(keyBytes, dataBytes) {
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, dataBytes));
+}
+function enc(s) { return new TextEncoder().encode(s); }
+function toHex(bytes) { return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join(''); }
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+// ─── Вспомогательное ────────────────────────────────────────────────
+
+function boardKey(board, day) {
+  if (board === 'classic' || !board) return 'classic';
+  if (board === 'daily' && isRecentDay(day)) return 'daily:' + day;
+  return null;
+}
+
+/** Дата задания дня: сегодня ±1 день по UTC (у игроков разные часовые пояса). */
+function isRecentDay(day) {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const t = Date.parse(day + 'T12:00:00Z');
+  return Number.isFinite(t) && Math.abs(Date.now() - t) <= 2 * 24 * 60 * 60 * 1000;
+}
+
+function displayName(u) {
+  const name = [u.first_name, u.last_name].filter(Boolean).join(' ').trim();
+  return (name || u.username || 'Игрок').slice(0, 40);
+}
+
+function int(v) { return Number.isInteger(v) ? v : null; }
+
+function corsHeaders(request, env) {
+  const origin = request.headers.get('Origin') || '';
+  const allowed = (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const ok = allowed.includes(origin) || /^http:\/\/localhost(:\d+)?$/.test(origin);
+  return {
+    'Access-Control-Allow-Origin': ok ? origin : allowed[0] || '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
+
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers },
+  });
+}
