@@ -12,6 +12,21 @@ CREATE TABLE IF NOT EXISTS scores (
   PRIMARY KEY (board, user_id)
 );
 
+-- Статистика игроков: попытки (сыгранные партии), победы, сделанные ходы.
+-- last_gid — id последней учтённой партии, чтобы повторная отправка не считалась дважды.
+CREATE TABLE IF NOT EXISTS players (
+  user_id    INTEGER PRIMARY KEY,
+  name       TEXT    NOT NULL,
+  username   TEXT,
+  games      INTEGER NOT NULL DEFAULT 0,
+  wins       INTEGER NOT NULL DEFAULT 0,
+  moves      INTEGER NOT NULL DEFAULT 0,
+  last_gid   TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_players_moves ON players (moves DESC);
+
 -- Покупки 🔀 за Telegram Stars.
 -- status: pending → paid (→ refunded). claimed_at — когда 🔀 выданы в игру.
 CREATE TABLE IF NOT EXISTS purchases (

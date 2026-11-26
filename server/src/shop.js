@@ -1,4 +1,4 @@
-// Покупки 🔀 за Telegram Stars.
+// Покупки за Telegram Stars: перемешивания 🔀, подсказки 💡 и «решение партии» 🧭.
 //
 // 1. Игра: POST /api/invoice { pack } → сервер создаёт запись purchases (pending)
 //    и счёт через createInvoiceLink (валюта XTR) → игра открывает его Telegram.WebApp.openInvoice.
@@ -8,15 +8,30 @@
 //
 // Повторная выдача невозможна: claimed_at ставится атомарно, charge_id уникален.
 
+// kind — что выдаётся, amount — сколько. В базе количество хранится в колонке shuffles,
+// тип восстанавливается по id пакета, поэтому id пакетов менять нельзя (только добавлять новые).
 export const PACKS = {
-  s5:  { shuffles: 5,  stars: 15, title: '5 перемешиваний' },
-  s15: { shuffles: 15, stars: 35, title: '15 перемешиваний' },
-  s40: { shuffles: 40, stars: 75, title: '40 перемешиваний' },
+  s5:   { kind: 'shuffles',  amount: 5,  stars: 15, title: '5 перемешиваний' },
+  s15:  { kind: 'shuffles',  amount: 15, stars: 35, title: '15 перемешиваний' },
+  s40:  { kind: 'shuffles',  amount: 40, stars: 75, title: '40 перемешиваний' },
+  h5:   { kind: 'hints',     amount: 5,  stars: 10, title: '5 подсказок' },
+  h20:  { kind: 'hints',     amount: 20, stars: 30, title: '20 подсказок' },
+  sol1: { kind: 'solutions', amount: 1,  stars: 40, title: 'Решение партии' },
 };
+
+const KIND_TEXT = {
+  shuffles: (n) => '🔀 × ' + n + ' для игры «Цифровая цепочка». Перемешивания не сгорают и копятся между партиями.',
+  hints: (n) => '💡 × ' + n + ': каждая подсказка показывает лучший следующий ход по алгоритму прохождения. Не сгорают.',
+  solutions: () => '🧭 Решение партии: игра ведёт вас ход за ходом до конца партии. Включается в любой момент.',
+};
+const KIND_EMOJI = { shuffles: '🔀', hints: '💡', solutions: '🧭' };
 
 export function getPacks() {
   return json({
-    packs: Object.entries(PACKS).map(([id, p]) => ({ id, shuffles: p.shuffles, stars: p.stars, title: p.title })),
+    packs: Object.entries(PACKS).map(([id, p]) => ({
+      id, kind: p.kind, amount: p.amount, stars: p.stars, title: p.title,
+      shuffles: p.kind === 'shuffles' ? p.amount : 0, // для старых версий игры
+    })),
   });
 }
 
@@ -32,11 +47,11 @@ export async function postInvoice(request, env, authUser) {
   await env.DB.prepare(
     `INSERT INTO purchases (id, user_id, pack, stars, shuffles, status, created_at)
      VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)`
-  ).bind(id, user.id, body.pack, pack.stars, pack.shuffles, Date.now()).run();
+  ).bind(id, user.id, body.pack, pack.stars, pack.amount, Date.now()).run();
 
   const link = await tg(env, 'createInvoiceLink', {
     title: pack.title,
-    description: '🔀 × ' + pack.shuffles + ' для игры «Цифровая цепочка». Перемешивания не сгорают и копятся между партиями.',
+    description: KIND_TEXT[pack.kind](pack.amount),
     payload: id,
     currency: 'XTR',
     prices: [{ label: pack.title, amount: pack.stars }],
@@ -50,10 +65,14 @@ export async function postClaim(request, env, authUser) {
   const { results } = await env.DB.prepare(
     `UPDATE purchases SET claimed_at = ?1
      WHERE user_id = ?2 AND status = 'paid' AND claimed_at IS NULL
-     RETURNING shuffles`
+     RETURNING pack, shuffles AS amount`
   ).bind(Date.now(), user.id).all();
-  const shuffles = results.reduce((s, r) => s + r.shuffles, 0);
-  return json({ shuffles, purchases: results.length });
+  const out = { shuffles: 0, hints: 0, solutions: 0, purchases: results.length };
+  for (const row of results) {
+    const kind = (PACKS[row.pack] && PACKS[row.pack].kind) || 'shuffles';
+    out[kind] += row.amount;
+  }
+  return json(out);
 }
 
 // ─── Webhook бота ───────────────────────────────────────────────────
@@ -103,10 +122,13 @@ async function onPaid(env, message) {
       ' от ' + message.from.id + ', ' + sp.total_amount + '⭐');
     return;
   }
-  const row = await env.DB.prepare('SELECT shuffles FROM purchases WHERE id = ?1').bind(sp.invoice_payload).first();
+  const row = await env.DB.prepare('SELECT pack, shuffles FROM purchases WHERE id = ?1').bind(sp.invoice_payload).first();
+  const kind = (PACKS[row.pack] && PACKS[row.pack].kind) || 'shuffles';
   await tg(env, 'sendMessage', {
     chat_id: message.chat.id,
-    text: 'Спасибо за покупку! +' + row.shuffles + ' 🔀 уже ждут вас в игре.',
+    text: kind === 'solutions'
+      ? 'Спасибо за покупку! 🧭 Решение партии уже ждёт вас в игре.'
+      : 'Спасибо за покупку! +' + row.shuffles + ' ' + KIND_EMOJI[kind] + ' уже ждут вас в игре.',
     reply_markup: playKeyboard(env),
   }).catch((e) => console.error(e));
 }
@@ -122,10 +144,10 @@ async function onMessage(env, m) {
   if (cmd === '/terms') {
     return reply(env, m,
       'Условия покупок\n\n' +
-      '• В игре продаются перемешивания 🔀 за Telegram Stars. Это цифровой товар, он зачисляется сразу после оплаты.\n' +
-      '• Купленные 🔀 не сгорают и хранятся в вашем аккаунте Telegram.\n' +
-      '• Если 🔀 не пришли или списание прошло по ошибке, напишите /paysupport — вернём звёзды или зачислим покупку.\n' +
-      '• Покупки не дают преимуществ в таблице лидеров, кроме возможности продолжить партию.');
+      '• В игре продаются перемешивания 🔀, подсказки 💡 и решение партии 🧭 за Telegram Stars. Это цифровые товары, они зачисляются сразу после оплаты.\n' +
+      '• Подсказки и решение строит алгоритм по известным будущим цифрам. Перемешивание в расчёт не входит; если путь к победе не найден, подсказка покажет лучший найденный ход.\n' +
+      '• Купленное не сгорает и хранится в вашем аккаунте Telegram.\n' +
+      '• Если покупка не пришла или списание прошло по ошибке, напишите /paysupport — вернём звёзды или зачислим покупку.');
   }
   if (cmd === '/paysupport') {
     return reply(env, m, 'Опишите проблему с покупкой одним сообщением: что купили и когда. Разработчик получит его и ответит в этом чате.');

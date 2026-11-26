@@ -1,7 +1,8 @@
 // Сервер «Цифровой цепочки» (Cloudflare Worker + D1): таблица лидеров и покупки за Telegram Stars.
 //
 // GET  /api/leaderboard?board=classic|daily&day=YYYY-MM-DD  — топ и место игрока
-// POST /api/score  { score, seconds, moves, won, daily, day } — сохранить результат
+// POST /api/score  { score, seconds, moves, won, daily, day, gid } — сохранить результат партии
+// GET  /api/players?sort=moves|games — игроки: попытки, победы, ходы
 // GET  /api/packs, POST /api/invoice, POST /api/claim, POST /tg/webhook — магазин (см. shop.js)
 //
 // Игрок определяется по Telegram initData из заголовка «Authorization: tma <initData>».
@@ -29,6 +30,8 @@ export default {
         res = await getLeaderboard(url, request, env);
       } else if (url.pathname === '/api/score' && request.method === 'POST') {
         res = await postScore(request, env);
+      } else if (url.pathname === '/api/players' && request.method === 'GET') {
+        res = await getPlayers(url, request, env);
       } else if (url.pathname === '/api/packs' && request.method === 'GET') {
         res = getPacks(env);
       } else if (url.pathname === '/api/invoice' && request.method === 'POST') {
@@ -114,11 +117,50 @@ async function postScore(request, env) {
                      OR (excluded.score = scores.score AND excluded.seconds < scores.seconds)
                     THEN excluded.updated_at ELSE scores.updated_at END`
   );
-  await env.DB.batch(boards.map((b) => stmt.bind(b, user.id, name, user.username || null, score, seconds, moves, now)));
+  // Статистика игрока; gid защищает от двойного учёта при повторной отправке
+  const gid = typeof body.gid === 'string' && /^[\w-]{6,40}$/.test(body.gid) ? body.gid : null;
+  const same = 'excluded.last_gid IS NOT NULL AND excluded.last_gid = players.last_gid';
+  const playerStmt = env.DB.prepare(
+    'INSERT INTO players (user_id, name, username, games, wins, moves, last_gid, updated_at) ' +
+    'VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7) ' +
+    'ON CONFLICT (user_id) DO UPDATE SET ' +
+    'name = excluded.name, username = excluded.username, ' +
+    'games = players.games + CASE WHEN ' + same + ' THEN 0 ELSE 1 END, ' +
+    'wins = players.wins + CASE WHEN ' + same + ' THEN 0 ELSE excluded.wins END, ' +
+    'moves = players.moves + CASE WHEN ' + same + ' THEN 0 ELSE excluded.moves END, ' +
+    'last_gid = excluded.last_gid, updated_at = excluded.updated_at'
+  ).bind(user.id, name, user.username || null, body.won ? 1 : 0, moves, gid, now);
+  const scoreStmts = score > 0
+    ? boards.map((b) => stmt.bind(b, user.id, name, user.username || null, score, seconds, moves, now))
+    : [];
+  await env.DB.batch(scoreStmts.concat([playerStmt]));
 
   const ranks = {};
-  for (const b of boards) ranks[b.startsWith('daily:') ? 'daily' : 'classic'] = await rankOf(env, b, user.id);
+  if (score > 0) for (const b of boards) ranks[b.startsWith('daily:') ? 'daily' : 'classic'] = await rankOf(env, b, user.id);
   return json({ ok: true, ranks });
+}
+
+async function getPlayers(url, request, env) {
+  const sort = url.searchParams.get('sort') === 'games' ? 'games' : 'moves';
+  const order = sort === 'games' ? 'games DESC, moves DESC' : 'moves DESC, games ASC';
+  const { results } = await env.DB.prepare(
+    'SELECT user_id, name, games, wins, moves FROM players ORDER BY ' + order + ', updated_at ASC LIMIT ?1'
+  ).bind(TOP_LIMIT).all();
+  const top = results.map((r, i) => ({ rank: i + 1, id: r.user_id, name: r.name, games: r.games, wins: r.wins, moves: r.moves }));
+
+  let me = null;
+  const user = await authUser(request, env);
+  if (user) {
+    const row = await env.DB.prepare('SELECT games, wins, moves FROM players WHERE user_id = ?1').bind(user.id).first();
+    if (row) {
+      const better = sort === 'games'
+        ? await env.DB.prepare('SELECT COUNT(*) AS n FROM players WHERE games > ?1 OR (games = ?1 AND moves > ?2)').bind(row.games, row.moves).first()
+        : await env.DB.prepare('SELECT COUNT(*) AS n FROM players WHERE moves > ?1 OR (moves = ?1 AND games < ?2)').bind(row.moves, row.games).first();
+      me = { rank: better.n + 1, games: row.games, wins: row.wins, moves: row.moves };
+    }
+  }
+  const total = (await env.DB.prepare('SELECT COUNT(*) AS n FROM players').first()).n;
+  return json({ sort, total, top, me });
 }
 
 async function rankOf(env, board, userId) {
