@@ -16,6 +16,7 @@ const KEY = {
   daily: 'dc_dailyDone',
   mode: 'dc_mode',
   state: 'dc_tg_state',
+  pending: 'dc_pending_scores',
 };
 
 function load(key, def) {
@@ -124,6 +125,7 @@ const ICON_PATHS = {
   shuffle: '<path d="M3 6h3.5c2 0 3.2.9 4.3 2.6l2.4 3.8c1.1 1.7 2.3 2.6 4.3 2.6H21"/><path d="M3 18h3.5c1.6 0 2.7-.6 3.6-1.7M14 7.7c.9-1.1 2-1.7 3.5-1.7H21"/><path d="M18.5 3.5L21 6l-2.5 2.5M18.5 12.5L21 15l-2.5 2.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   play: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.2v5.6l4.6-2.8z" fill="currentColor"/>',
+  trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4"/><path d="M12 13v4M8.5 20.5h7M10 17h4v3.5h-4z"/>',
 };
 function icon(name) {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -572,18 +574,19 @@ function evaluateState() {
   }
 }
 
-function finish() {
+function finish(won) {
   active = false;
   stopTimer();
   $noMoves.classList.add('hidden');
   const record = score > highScore;
   if (record) { highScore = score; saveSynced(KEY.high, highScore); }
   render();
+  submitResult(won);
   return record;
 }
 
 function win() {
-  const record = finish();
+  const record = finish(true);
   fx('win');
   if (dailyMode) saveSynced(KEY.daily, dailyKey);
   updateDailyBtn();
@@ -592,7 +595,7 @@ function win() {
 }
 
 function lose() {
-  const record = finish();
+  const record = finish(false);
   fx('lose');
   setMsg('bad', 'Ходов больше нет. Осталось цифр: ' + countNonEmpty());
   showResult(false, record);
@@ -708,6 +711,140 @@ function continueAfterAd() {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+//  ТАБЛИЦА ЛИДЕРОВ (сервер из папки server/)
+// ═══════════════════════════════════════════════════════════════════
+
+const URLQ = new URLSearchParams(location.search);
+const LOCAL_DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const API_URL = ((LOCAL_DEV && URLQ.get('api')) || (window.APP_CONFIG || {}).API_URL || '').replace(/\/+$/, '');
+// Вне Telegram (локальная отладка) initData можно передать параметром ?initData=
+const INIT_DATA = P.initData || (LOCAL_DEV && URLQ.get('initData')) || '';
+const MY_ID = (function () {
+  try { return JSON.parse(new URLSearchParams(INIT_DATA).get('user')).id; } catch (e) { return null; }
+})();
+let leadersBoard = 'classic';
+let leadersReq = 0;
+
+function api(path, body) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (INIT_DATA) headers.Authorization = 'tma ' + INIT_DATA;
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 8000);
+  return fetch(API_URL + path, {
+    method: body ? 'POST' : 'GET',
+    headers: headers,
+    body: body ? JSON.stringify(body) : undefined,
+    signal: ctrl ? ctrl.signal : undefined,
+  }).then(function (res) {
+    return res.json().catch(function () { return {}; }).then(function (data) {
+      if (!res.ok) { const err = new Error(data.error || String(res.status)); err.status = res.status; throw err; }
+      return data;
+    });
+  }).finally(function () { clearTimeout(timer); });
+}
+
+function canSubmit() { return !!(API_URL && INIT_DATA); }
+
+function loadPending() {
+  try { const a = JSON.parse(localStorage.getItem(KEY.pending) || '[]'); return Array.isArray(a) ? a : []; }
+  catch (e) { return []; }
+}
+function savePending(list) { save(KEY.pending, JSON.stringify(list.slice(-5))); }
+
+/** Отправляет накопленные результаты. Сетевые ошибки — оставить на потом, отказ сервера — выбросить. */
+function flushPending() {
+  if (!canSubmit()) return Promise.resolve(null);
+  const list = loadPending();
+  if (!list.length) return Promise.resolve(null);
+  let last = null;
+  return list.reduce(function (chain, entry) {
+    return chain.then(function (keep) {
+      return api('/api/score', entry)
+        .then(function (res) { last = res; return keep; })
+        .catch(function (e) { return e.status ? keep : keep.concat([entry]); });
+    });
+  }, Promise.resolve([])).then(function (keep) {
+    savePending(keep);
+    return last;
+  });
+}
+
+function submitResult(won) {
+  const $rank = $('resultRank');
+  $rank.classList.add('hidden');
+  if (!canSubmit() || score <= 0) return;
+  const list = loadPending();
+  list.push({ score: score, seconds: seconds, moves: moves, won: !!won, daily: dailyMode, day: dailyKey || undefined });
+  savePending(list);
+  const wasDaily = dailyMode;
+  flushPending().then(function (res) {
+    if (!res || !res.ranks) return;
+    const r = wasDaily && res.ranks.daily ? res.ranks.daily : res.ranks.classic;
+    if (!r) return;
+    $rank.textContent = (wasDaily ? 'Задание дня: ' : 'Рейтинг: ') + r.rank + '-е место →';
+    $rank.dataset.board = wasDaily ? 'daily' : 'classic';
+    $rank.classList.remove('hidden');
+  });
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function leaderRow(r, isMe) {
+  const medal = ['🥇', '🥈', '🥉'][r.rank - 1];
+  const initial = (r.name || '?').trim().charAt(0).toUpperCase();
+  return '<li class="' + (isMe ? 'me' : '') + '">' +
+    '<span class="pos">' + (medal || r.rank) + '</span>' +
+    '<span class="ava" style="--h:' + ((r.id || 0) * 47 % 360) + '">' + escapeHtml(initial) + '</span>' +
+    '<span class="who"><span>' + escapeHtml(r.name || 'Игрок') +
+      (isMe ? ' <em>· вы</em>' : '') + '</span>' +
+      '<small>' + formatTime(r.seconds || 0) + '</small></span>' +
+    '<b>' + r.score + '</b></li>';
+}
+
+function loadLeaders() {
+  const $list = $('leadersList');
+  const $me = $('leadersMe');
+  document.querySelectorAll('#leaders .tab').forEach(function (t) {
+    t.classList.toggle('active', t.dataset.board === leadersBoard);
+  });
+  $list.innerHTML = '<li class="state">Загрузка…</li>';
+  $me.classList.add('hidden');
+  const req = ++leadersReq;
+  const q = leadersBoard === 'daily' ? '?board=daily&day=' + todayKey() : '?board=classic';
+  api('/api/leaderboard' + q).then(function (data) {
+    if (req !== leadersReq) return;
+    if (!data.top.length) {
+      $list.innerHTML = '<li class="state">Пока никого. Сыграйте первым!</li>';
+    } else {
+      $list.innerHTML = data.top.map(function (r) { return leaderRow(r, r.id === MY_ID); }).join('');
+    }
+    if (data.me && data.me.rank > data.top.length) {
+      $me.innerHTML = '<ol class="leaders">' + leaderRow({
+        rank: data.me.rank, name: (P.user && P.user.first_name) || 'Вы', score: data.me.score,
+        seconds: data.me.seconds, id: MY_ID,
+      }, true) + '</ol>';
+      $me.classList.remove('hidden');
+    } else if (!data.me && !INIT_DATA) {
+      $me.textContent = 'Откройте игру в Telegram, чтобы попасть в рейтинг.';
+      $me.classList.remove('hidden');
+    }
+  }).catch(function () {
+    if (req !== leadersReq) return;
+    $list.innerHTML = '<li class="state">Не удалось загрузить рейтинг. Проверьте интернет.</li>';
+  });
+}
+
+function openLeaders(board) {
+  leadersBoard = board || (dailyMode ? 'daily' : 'classic');
+  openModal('leaders');
+  loadLeaders();
+}
+
+// ═══════════════════════════════════════════════════════════════════
 //  НОВАЯ ИГРА / ЗАДАНИЕ ДНЯ
 // ═══════════════════════════════════════════════════════════════════
 
@@ -781,7 +918,7 @@ function updateDailyBtn() {
 //  МОДАЛЬНЫЕ ОКНА (кнопка «Назад» Telegram закрывает их)
 // ═══════════════════════════════════════════════════════════════════
 
-const MODALS = ['tutorial', 'confirm', 'result'];
+const MODALS = ['tutorial', 'confirm', 'result', 'leaders'];
 let confirmCb = null;
 
 function openModal(id, onBack) {
@@ -876,9 +1013,17 @@ $('confirmYes').addEventListener('click', function () {
 $('resultNew').addEventListener('click', newGame);
 $('resultShare').addEventListener('click', shareResult);
 $('resultAd').addEventListener('click', continueAfterAd);
+$('resultRank').addEventListener('click', function () { openLeaders($('resultRank').dataset.board); });
+$('leaderBtn').addEventListener('click', function () { openLeaders(); });
+$('leadersClose').addEventListener('click', function () { closeModal('leaders'); });
+document.querySelectorAll('#leaders .tab').forEach(function (t) {
+  t.addEventListener('click', function () { leadersBoard = t.dataset.board; P.haptic('select'); loadLeaders(); });
+});
+$('leaderBtn').classList.toggle('hidden', !API_URL);
 
 P.init();
 P.onAdsReady(updateStats);
+flushPending();
 updateModeBtn();
 updateSoundBtn();
 updateDailyBtn();

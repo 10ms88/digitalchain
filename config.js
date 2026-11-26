@@ -5,6 +5,11 @@ window.APP_CONFIG = {
   // Используется в кнопке «Поделиться». Пусто — делимся только текстом.
   APP_URL: 'https://t.me/MikhailSoloschenkoBot',
 
+  // Адрес сервера таблицы лидеров (Cloudflare Worker из папки server/),
+  // например 'https://digitalchain-leaderboard.<аккаунт>.workers.dev'. Пусто — рейтинг выключен.
+  // Для локальной проверки: параметр ?api=http://localhost:8787
+  API_URL: 'https://digitalchain-leaderboard.mmmsss-88.workers.dev',
+
   // ID rewarded-блока Adsgram (https://partner.adsgram.ai). Пусто — реклама выключена,
   // кнопка «🎬 +3 🔀» не показывается.
   ADSGRAM_BLOCK_ID: '',
