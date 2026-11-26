@@ -16,6 +16,22 @@ Cloudflare Worker + база D1. Бесплатного тарифа Cloudflare 
 Полной защиты от накрутки нет: правила проверяются на клиенте, и опытный игрок может
 отправить правдоподобный, но не сыгранный результат. Для казуального рейтинга этого достаточно.
 
+## Покупки 🔀 за Telegram Stars ([`src/shop.js`](src/shop.js))
+
+- Пакеты и цены — константа `PACKS` в `shop.js` (сейчас 5🔀 = 15⭐, 15🔀 = 35⭐, 40🔀 = 75⭐).
+- Игра просит счёт `POST /api/invoice`, открывает его через `Telegram.WebApp.openInvoice`.
+- Telegram присылает на `/tg/webhook` `pre_checkout_query` (сервер сверяет покупку) и после оплаты
+  `successful_payment` (покупка помечается оплаченной). Игра забирает 🔀 через `POST /api/claim` — один раз.
+- Webhook защищён секретом `WEBHOOK_SECRET` (заголовок `X-Telegram-Bot-Api-Secret-Token`).
+- Бот отвечает на `/start`, `/terms`, `/paysupport`; остальные сообщения пересылаются разработчику
+  (`ADMIN_CHAT_ID`). Разработчику доступны `/purchases` (последние оплаты) и
+  `/refund <user_id> <charge_id>` (вернуть звёзды).
+
+Заработанные звёзды видны в @BotFather → бот → Balance; вывод — через Fragment.
+
+При смене адреса сервера или секрета webhook заново регистрируется вызовом `setWebhook`
+с `secret_token` и `allowed_updates: ["message", "pre_checkout_query"]`.
+
 ## Развёртывание (один раз)
 
 Все команды — из папки `server/`.
