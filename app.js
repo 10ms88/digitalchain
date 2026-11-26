@@ -1,0 +1,857 @@
+// «Цифровая цепочка» — игровая логика Telegram Mini App.
+// Правила те же, что в основной версии (../index.html); платформенные вещи — в platform.js.
+(function () {
+'use strict';
+
+const P = window.Platform;
+
+// ═══════════════════════════════════════════════════════════════════
+//  ХРАНИЛИЩЕ
+// ═══════════════════════════════════════════════════════════════════
+
+const KEY = {
+  high: 'dc_highScore',
+  sound: 'dc_soundOn',
+  tutorial: 'dc_tutorialDone',
+  daily: 'dc_dailyDone',
+  mode: 'dc_mode',
+  state: 'dc_tg_state',
+};
+
+function load(key, def) {
+  try { const v = localStorage.getItem(key); return v === null ? def : v; }
+  catch (e) { return def; }
+}
+function save(key, val) {
+  try { localStorage.setItem(key, String(val)); } catch (e) { /* ignore */ }
+}
+/** Сохраняет локально и в облако Telegram (рекорд, настройки). */
+function saveSynced(key, val) {
+  save(key, val);
+  P.cloudSet(key, val);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  ЗВУК
+// ═══════════════════════════════════════════════════════════════════
+
+let audioCtx = null;
+function beep(freq, dur, type) {
+  if (!soundOn) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = type || 'sine';
+    o.frequency.value = freq;
+    o.connect(g); g.connect(audioCtx.destination);
+    const t = audioCtx.currentTime;
+    g.gain.setValueAtTime(0.08, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.start(t); o.stop(t + dur);
+  } catch (e) { /* ignore */ }
+}
+
+function fx(kind) {
+  P.haptic(kind);
+  switch (kind) {
+    case 'match':
+      beep(660, 0.12, 'triangle');
+      setTimeout(function () { beep(880, 0.12, 'triangle'); }, 60);
+      break;
+    case 'error': beep(180, 0.2, 'sawtooth'); break;
+    case 'add': beep(440, 0.1, 'triangle'); break;
+    case 'win':
+      beep(523, 0.15, 'triangle');
+      setTimeout(function () { beep(659, 0.15, 'triangle'); }, 120);
+      setTimeout(function () { beep(784, 0.2, 'triangle'); }, 240);
+      break;
+    case 'lose':
+      beep(300, 0.3, 'sawtooth');
+      setTimeout(function () { beep(200, 0.4, 'sawtooth'); }, 150);
+      break;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  КОНСТАНТЫ И СОСТОЯНИЕ
+// ═══════════════════════════════════════════════════════════════════
+
+const NUMBER_POOL = [1,2,3,4,5,6,7,8,9,1,11,12,13,14,15,16,17,18,19];
+const COLS = 10;
+const ADD_BATCH = 6;
+const AD_REWARD = 3;
+const HUES = [0, 30, 55, 120, 170, 210, 240, 300, 330, 15];
+
+let cells = [];          // { digit, groupId, origValue } | null
+let pool = [];
+let selPos = null;
+let iteration = 1;
+let moves = 0;
+let seconds = 0;
+let score = 0;
+let combo = 0;
+let shufflePoints = 0;
+let uid = 0;
+let active = true;
+let animating = false;
+let dailyMode = false;
+let dailyKey = '';
+let justAdded = new Set();
+
+let highScore = parseInt(load(KEY.high, '0'), 10) || 0;
+let soundOn = load(KEY.sound, '1') === '1';
+let gameMode = load(KEY.mode, 'normal');
+if (['normal', 'hints', 'premium'].indexOf(gameMode) < 0) gameMode = 'normal';
+
+let timerInterval = null;
+let toastTimer = null;
+
+const $ = function (id) { return document.getElementById(id); };
+const $grid = $('grid');
+const $msg = $('message');
+const $status = $('statusBar');
+const $noMoves = $('noMovesBanner');
+const $overlay = $('iteration-overlay');
+const $toast = $('toast');
+const $addBtn = $('addBtn');
+const $shuffleBtn = $('shuffleBtn');
+const $adBtn = $('adBtn');
+const $modeBtn = $('modeBtn');
+const $soundBtn = $('soundBtn');
+const $dailyBtn = $('dailyBtn');
+const $dailyBadge = $('dailyBadge');
+
+// ═══════════════════════════════════════════════════════════════════
+//  ПРАВИЛА
+// ═══════════════════════════════════════════════════════════════════
+
+function isFilled(p) { return p < cells.length && cells[p] !== null; }
+
+/** Соседство: между клетками нет цифр — по строке, по столбцу
+ *  или через перенос строки (конец строки N → начало строки N+1). */
+function areAdjacent(pA, pB) {
+  if (pA === pB) return false;
+  const aR = Math.floor(pA / COLS), aC = pA % COLS;
+  const bR = Math.floor(pB / COLS), bC = pB % COLS;
+
+  if (aR === bR) {
+    for (let c = Math.min(aC, bC) + 1; c < Math.max(aC, bC); c++) {
+      if (isFilled(aR * COLS + c)) return false;
+    }
+    return true;
+  }
+  if (aC === bC) {
+    for (let r = Math.min(aR, bR) + 1; r < Math.max(aR, bR); r++) {
+      if (isFilled(r * COLS + aC)) return false;
+    }
+    return true;
+  }
+  // Через перенос: всё между позициями в порядке чтения должно быть пустым
+  const lo = Math.min(pA, pB), hi = Math.max(pA, pB);
+  for (let p = lo + 1; p < hi; p++) {
+    if (isFilled(p)) return false;
+  }
+  return true;
+}
+
+function digitsMatch(a, b) { return a === b || a + b === 10; }
+
+function findAllPairs(limit) {
+  const pairs = [];
+  for (let p = 0; p < cells.length; p++) {
+    if (cells[p] === null) continue;
+    for (let q = p + 1; q < cells.length; q++) {
+      if (cells[q] === null || !areAdjacent(p, q)) continue;
+      if (digitsMatch(cells[p].digit, cells[q].digit)) {
+        pairs.push({ dA: cells[p].digit, dB: cells[q].digit });
+        if (limit && pairs.length >= limit) return pairs;
+      }
+    }
+  }
+  return pairs;
+}
+
+function hasMoves() { return findAllPairs(1).length > 0; }
+
+function partnersOf(pos) {
+  if (!isFilled(pos)) return [];
+  const out = [];
+  for (let q = 0; q < cells.length; q++) {
+    if (q === pos || cells[q] === null || !areAdjacent(pos, q)) continue;
+    if (digitsMatch(cells[pos].digit, cells[q].digit)) out.push(q);
+  }
+  return out;
+}
+
+function countNonEmpty() {
+  let n = 0;
+  for (const c of cells) if (c !== null) n++;
+  return n;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  ПОСТРОЕНИЕ ПОЛЯ
+// ═══════════════════════════════════════════════════════════════════
+
+function numberToCells(v) {
+  const gid = uid++;
+  return String(v).split('').map(function (ch) {
+    return { digit: +ch, groupId: gid, origValue: v };
+  });
+}
+
+function shuffleArray(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+}
+
+function todayKey() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function hashSeed(str) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+function seededShuffle(arr, seed) {
+  const a = arr.slice();
+  let s = (seed >>> 0) || 1;
+  for (let i = a.length - 1; i > 0; i--) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+}
+
+function addFromPool() {
+  const batch = pool.splice(0, ADD_BATCH);
+  const start = cells.length;
+  for (const v of batch) cells.push.apply(cells, numberToCells(v));
+  justAdded = new Set();
+  for (let p = start; p < cells.length; p++) justAdded.add(p);
+  return batch.length;
+}
+
+function removeEmptyRows() {
+  let removed = 0;
+  for (let r = Math.ceil(cells.length / COLS) - 1; r >= 0; r--) {
+    let empty = true;
+    for (let c = 0; c < COLS; c++) {
+      if (isFilled(r * COLS + c)) { empty = false; break; }
+    }
+    if (empty) { cells.splice(r * COLS, COLS); removed++; }
+  }
+  return removed;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  СОХРАНЕНИЕ ПАРТИИ (Mini App часто закрывают — продолжаем с места)
+// ═══════════════════════════════════════════════════════════════════
+
+function persist() {
+  const snap = {
+    v: 1,
+    cells: cells.map(function (c) { return c ? [c.digit, c.groupId, c.origValue] : 0; }),
+    pool: pool, iteration: iteration, moves: moves, seconds: seconds, score: score,
+    shufflePoints: shufflePoints, uid: uid, active: active,
+    dailyMode: dailyMode, dailyKey: dailyKey,
+  };
+  try { localStorage.setItem(KEY.state, JSON.stringify(snap)); } catch (e) { /* ignore */ }
+}
+
+function restore() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY.state) || 'null');
+    if (!s || s.v !== 1 || !s.active || !Array.isArray(s.cells) || !Array.isArray(s.pool)) return false;
+    cells = s.cells.map(function (c) {
+      return Array.isArray(c) ? { digit: c[0], groupId: c[1], origValue: c[2] } : null;
+    });
+    if (countNonEmpty() === 0) return false;
+    pool = s.pool;
+    iteration = s.iteration | 0 || 1;
+    moves = s.moves | 0;
+    seconds = s.seconds | 0;
+    score = s.score | 0;
+    shufflePoints = s.shufflePoints | 0;
+    uid = s.uid | 0;
+    dailyMode = !!s.dailyMode;
+    dailyKey = s.dailyKey || '';
+    combo = 0;
+    active = true;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  ОТРИСОВКА
+// ═══════════════════════════════════════════════════════════════════
+
+function setMsg(kind, text) {
+  $msg.className = kind || '';
+  $msg.textContent = text || '';
+}
+
+function render() {
+  $grid.textContent = '';
+  updateStats();
+
+  if (countNonEmpty() === 0) {
+    const d = document.createElement('div');
+    d.className = 'empty-msg';
+    d.textContent = '🎉 Поле очищено!';
+    $grid.appendChild(d);
+    updateStatus();
+    persist();
+    return;
+  }
+
+  const total = Math.ceil(cells.length / COLS) * COLS;
+  const partners = selPos !== null && gameMode === 'premium' ? partnersOf(selPos) : [];
+  const frag = document.createDocumentFragment();
+
+  for (let p = 0; p < total; p++) {
+    const div = document.createElement('div');
+    div.className = 'cell';
+    div.dataset.pos = p;
+
+    if (isFilled(p)) {
+      const c = cells[p];
+      div.textContent = c.digit;
+      div.style.setProperty('--h', HUES[c.groupId % HUES.length]);
+
+      if (String(c.origValue).length === 2) {
+        const first = !(p > 0 && cells[p - 1] && cells[p - 1].groupId === c.groupId);
+        div.classList.add(first ? 'cell-first' : 'cell-last');
+        if (first && p % COLS === COLS - 1) div.classList.add('cell-wrap-start');
+        if (!first && p % COLS === 0) div.classList.add('cell-wrap-end');
+        const lbl = document.createElement('span');
+        lbl.className = 'group-label';
+        lbl.textContent = c.origValue;
+        div.appendChild(lbl);
+      }
+
+      if (p === selPos) div.classList.add('selected');
+      else if (partners.indexOf(p) >= 0) div.classList.add('valid-partner');
+      if (justAdded.has(p)) div.classList.add('appearing');
+    } else {
+      div.classList.add('empty');
+    }
+    frag.appendChild(div);
+  }
+  $grid.appendChild(frag);
+  justAdded = new Set();
+
+  updateStatus();
+  persist();
+}
+
+function updateStatus() {
+  $status.textContent = '';
+  if (!active || gameMode === 'normal') return;
+  const span = document.createElement('span');
+  if (selPos !== null) {
+    const ps = partnersOf(selPos);
+    span.className = ps.length ? 'ok' : 'bad';
+    span.textContent = ps.length
+      ? '✓ Можно в пару: ' + ps.map(function (q) { return cells[q].digit; }).join(', ')
+      : '✗ Для этой цифры пары нет';
+  } else {
+    const pairs = findAllPairs(6);
+    span.className = pairs.length ? 'ok' : 'bad';
+    span.textContent = pairs.length
+      ? 'Пары: ' + pairs.slice(0, 5).map(function (x) { return x.dA + '+' + x.dB; }).join(', ') + (pairs.length > 5 ? '…' : '')
+      : '✗ Ходов нет';
+  }
+  $status.appendChild(span);
+}
+
+function formatTime(sec) {
+  return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+}
+
+function updateStats() {
+  $('scoreDisplay').textContent = score;
+  $('highDisplay').textContent = Math.max(highScore, score);
+  $('cellDisplay').textContent = countNonEmpty();
+  $('poolDisplay').textContent = pool.length;
+  $('timeDisplay').textContent = formatTime(seconds);
+  $('shuffleDisplay').textContent = shufflePoints;
+  $shuffleBtn.disabled = shufflePoints <= 0 || !active;
+  $addBtn.disabled = pool.length === 0 || !active;
+  $adBtn.classList.toggle('hidden', !P.adsAvailable());
+  $adBtn.disabled = !active;
+  $dailyBadge.classList.toggle('hidden', !dailyMode);
+  if (dailyMode) $dailyBadge.textContent = '📅 Задание дня · ' + dailyKey;
+}
+
+function showToast(text) {
+  $toast.textContent = text;
+  $toast.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { $toast.classList.add('hidden'); }, 1400);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  ТАЙМЕР (на паузе, когда приложение свёрнуто)
+// ═══════════════════════════════════════════════════════════════════
+
+function startTimer() {
+  if (timerInterval || !active || document.hidden) return;
+  timerInterval = setInterval(function () {
+    seconds++;
+    $('timeDisplay').textContent = formatTime(seconds);
+  }, 1000);
+}
+function stopTimer() {
+  clearInterval(timerInterval);
+  timerInterval = null;
+}
+
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) { stopTimer(); persist(); }
+  else startTimer();
+});
+
+// ═══════════════════════════════════════════════════════════════════
+//  ХОД ИГРОКА
+// ═══════════════════════════════════════════════════════════════════
+
+function cellEl(p) { return $grid.querySelector('[data-pos="' + p + '"]'); }
+
+function handleClick(pos) {
+  if (!active || animating || !isFilled(pos)) return;
+
+  if (selPos === null) {
+    selPos = pos;
+    fx('select');
+    render();
+    setMsg('', 'Выбрана ' + cells[pos].digit + '. Теперь соседнюю цифру.');
+    return;
+  }
+  if (selPos === pos) {
+    selPos = null;
+    render();
+    setMsg('', '');
+    return;
+  }
+
+  const dA = cells[selPos].digit;
+  const dB = cells[pos].digit;
+
+  if (!areAdjacent(selPos, pos) || !digitsMatch(dA, dB)) {
+    const notAdj = !areAdjacent(selPos, pos);
+    combo = 0;
+    fx('error');
+    selPos = null;
+    render();
+    const fresh = cellEl(pos);
+    if (fresh) {
+      fresh.classList.add('shake');
+      setTimeout(function () { fresh.classList.remove('shake'); }, 350);
+    }
+    setMsg('bad', notAdj
+      ? '❌ Цифры не соседние — между ними есть другие'
+      : '❌ ' + dA + ' и ' + dB + ' не подходят: нужны одинаковые или сумма 10');
+    return;
+  }
+
+  removePair(selPos, pos);
+}
+
+function removePair(pA, pB) {
+  animating = true;
+  const dA = cells[pA].digit;
+  const dB = cells[pB].digit;
+  [pA, pB].forEach(function (p) {
+    const el = cellEl(p);
+    if (el) el.classList.add('removing');
+  });
+  selPos = null;
+
+  setTimeout(function () {
+    cells[pA] = null;
+    cells[pB] = null;
+    moves++;
+    combo++;
+    const gained = 10 + combo * 5;
+    score += gained;
+    animating = false;
+    fx('match');
+
+    if (countNonEmpty() === 0) { win(); return; }
+
+    const cleared = removeEmptyRows();
+    render();
+    setMsg('ok', cleared > 0
+      ? '✓ Строка убрана! +' + gained
+      : '✓ ' + dA + ' и ' + dB + ' · +' + gained + (combo > 1 ? ' (серия ×' + combo + ')' : ''));
+    evaluateState();
+  }, 400);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  ПОБЕДА / ПОРАЖЕНИЕ
+// ═══════════════════════════════════════════════════════════════════
+
+function evaluateState() {
+  if (!active) return;
+  if (countNonEmpty() === 0) { win(); return; }
+  if (hasMoves()) { $noMoves.classList.add('hidden'); return; }
+  if (pool.length === 0 && shufflePoints === 0) {
+    lose();
+  } else {
+    $noMoves.classList.remove('hidden');
+    setMsg('info', pool.length ? 'Ходов нет — нажмите «+ Добавить»' : 'Ходов нет — перемешайте поле 🔀');
+  }
+}
+
+function finish() {
+  active = false;
+  stopTimer();
+  $noMoves.classList.add('hidden');
+  const record = score > highScore;
+  if (record) { highScore = score; saveSynced(KEY.high, highScore); }
+  render();
+  return record;
+}
+
+function win() {
+  const record = finish();
+  fx('win');
+  if (dailyMode) saveSynced(KEY.daily, dailyKey);
+  updateDailyBtn();
+  setMsg('ok', '🎉 Поле очищено!');
+  showResult(true, record);
+}
+
+function lose() {
+  const record = finish();
+  fx('lose');
+  setMsg('bad', 'Ходов больше нет. Осталось цифр: ' + countNonEmpty());
+  showResult(false, record);
+}
+
+function showResult(won, record) {
+  $('resultTitle').textContent = won ? (dailyMode ? '🎉 Задание дня выполнено!' : '🎉 Победа!') : '💔 Игра окончена';
+  $('resultText').textContent = won
+    ? 'Все цифры убраны.'
+    : 'Ходов и чисел в пуле больше нет. Осталось цифр: ' + countNonEmpty() + '.';
+  $('resultScore').textContent = score;
+  $('resultTime').textContent = formatTime(seconds);
+  $('resultMoves').textContent = moves;
+  $('resultRecord').classList.toggle('hidden', !record);
+  $('resultAd').classList.toggle('hidden', won || !P.adsAvailable());
+  $('resultShare').classList.toggle('hidden', !P.canShare());
+  $('resultShare').dataset.won = won ? '1' : '0';
+  openModal('result');
+}
+
+function shareResult() {
+  const won = $('resultShare').dataset.won === '1';
+  const text = '🔢 Цифровая цепочка' + (dailyMode ? ' · задание дня ' + dailyKey : '') + ': ' +
+    (won ? 'очистил(а) поле' : 'набрал(а)') + ' ' + score + ' очков за ' + formatTime(seconds) + '. Сможешь лучше?';
+  P.share(text).then(function (r) {
+    if (r === 'copied') showToast('Скопировано');
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  ДОБАВИТЬ / ПЕРЕМЕШАТЬ / РЕКЛАМА
+// ═══════════════════════════════════════════════════════════════════
+
+function handleAdd() {
+  if (!active || animating) return;
+  if (pool.length === 0) {
+    fx('error');
+    setMsg('info', 'Пул пуст — доиграйте оставшиеся цифры или перемешайте 🔀');
+    return;
+  }
+  animating = true;
+  selPos = null;
+  combo = 0;
+  $noMoves.classList.add('hidden');
+  $overlay.classList.add('show');
+
+  setTimeout(function () {
+    $overlay.classList.remove('show');
+    iteration++;
+    removeEmptyRows();
+    addFromPool();
+    animating = false;
+    fx('add');
+    render();
+    setMsg('info', 'Цифры добавлены (итерация ' + iteration + ')');
+    evaluateState();
+    // прокрутить к новым цифрам
+    const board = $('board');
+    board.scrollTo({ top: board.scrollHeight, behavior: 'smooth' });
+  }, 700);
+}
+
+function shuffle() {
+  if (!active || animating || shufflePoints <= 0) return;
+  const positions = [];
+  const values = [];
+  for (let p = 0; p < cells.length; p++) {
+    if (cells[p] !== null) { positions.push(p); values.push(cells[p]); }
+  }
+  if (positions.length < 2) return;
+  const mixed = shuffleArray(values);
+  positions.forEach(function (p, i) { cells[p] = mixed[i]; });
+
+  shufflePoints--;
+  combo = 0;
+  selPos = null;
+  fx('shuffle');
+  render();
+  setMsg('info', '🔀 Цифры перемешаны');
+  evaluateState();
+}
+
+/** Добровольный просмотр рекламы за +3 🔀. */
+function watchAd(onDone) {
+  if (animating) return;
+  animating = true;
+  setMsg('info', '⏳ Загружаем рекламу…');
+  P.showRewarded().then(function (ok) {
+    animating = false;
+    if (ok) {
+      shufflePoints += AD_REWARD;
+      fx('add');
+      setMsg('ok', '🎬 Спасибо! +' + AD_REWARD + ' 🔀');
+    } else {
+      setMsg('bad', 'Реклама сейчас недоступна');
+    }
+    updateStats();
+    persist();
+    if (onDone) onDone(ok);
+  });
+}
+
+function continueAfterAd() {
+  watchAd(function (ok) {
+    if (!ok) return;
+    closeModal('result');
+    active = true;
+    render();
+    startTimer();
+    evaluateState();
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  НОВАЯ ИГРА / ЗАДАНИЕ ДНЯ
+// ═══════════════════════════════════════════════════════════════════
+
+function resetState() {
+  stopTimer();
+  closeAllModals();
+  $overlay.classList.remove('show');
+  $noMoves.classList.add('hidden');
+  selPos = null;
+  iteration = 1;
+  moves = 0;
+  seconds = 0;
+  score = 0;
+  combo = 0;
+  shufflePoints = 0;
+  uid = 0;
+  active = true;
+  animating = false;
+}
+
+function newGame() {
+  resetState();
+  dailyMode = false;
+  dailyKey = '';
+  cells = [];
+  for (const v of NUMBER_POOL) cells.push.apply(cells, numberToCells(v));
+  pool = shuffleArray(NUMBER_POOL.concat(NUMBER_POOL));
+  render();
+  setMsg('info', 'Новая игра! Убирайте соседние пары: одинаковые или сумма 10.');
+  startTimer();
+  evaluateState();
+}
+
+function startDaily() {
+  resetState();
+  dailyMode = true;
+  dailyKey = todayKey();
+  const seed = hashSeed(dailyKey);
+  cells = [];
+  for (const v of seededShuffle(NUMBER_POOL, seed)) cells.push.apply(cells, numberToCells(v));
+  pool = seededShuffle(NUMBER_POOL.concat(NUMBER_POOL), seed ^ 0x9e3779b9);
+  render();
+  setMsg('info', '📅 Задание дня: у всех одинаковое поле. Очистите его целиком!');
+  startTimer();
+  evaluateState();
+}
+
+function gameInProgress() { return active && moves > 0; }
+
+function askReset() {
+  if (animating) return;
+  if (!gameInProgress()) { newGame(); return; }
+  askConfirm('Начать заново?', 'Текущая партия будет потеряна.', 'Заново', newGame);
+}
+
+function askDaily() {
+  if (animating) return;
+  const done = load(KEY.daily, '') === todayKey();
+  const title = done ? 'Сыграть задание дня ещё раз?' : 'Начать задание дня?';
+  if (!gameInProgress() && !done) { startDaily(); return; }
+  askConfirm(title, gameInProgress() ? 'Текущая партия будет потеряна.' : 'Вы уже выполнили его сегодня.', 'Играть', startDaily);
+}
+
+function updateDailyBtn() {
+  const done = load(KEY.daily, '') === todayKey();
+  $dailyBtn.textContent = done ? '✅' : '📅';
+  $dailyBtn.title = done ? 'Задание дня выполнено' : 'Задание дня';
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  МОДАЛЬНЫЕ ОКНА (кнопка «Назад» Telegram закрывает их)
+// ═══════════════════════════════════════════════════════════════════
+
+const MODALS = ['tutorial', 'confirm', 'result'];
+let confirmCb = null;
+
+function openModal(id, onBack) {
+  MODALS.forEach(function (m) { if (m !== id) $(m).classList.add('hidden'); });
+  $(id).classList.remove('hidden');
+  P.setBack(function () {
+    closeModal(id);
+    if (onBack) onBack();
+  });
+}
+function closeModal(id) {
+  $(id).classList.add('hidden');
+  P.setBack(null);
+}
+function closeAllModals() {
+  MODALS.forEach(function (m) { $(m).classList.add('hidden'); });
+  P.setBack(null);
+}
+
+function askConfirm(title, text, okLabel, cb) {
+  $('confirmTitle').textContent = title;
+  $('confirmText').textContent = text;
+  $('confirmYes').textContent = okLabel;
+  confirmCb = cb;
+  openModal('confirm');
+}
+
+function showTutorial() {
+  const name = P.user && P.user.first_name;
+  $('tutorialTitle').textContent = name ? 'Привет, ' + name + '!' : 'Как играть';
+  openModal('tutorial', markTutorialDone);
+}
+function markTutorialDone() { saveSynced(KEY.tutorial, '1'); }
+
+// ═══════════════════════════════════════════════════════════════════
+//  РЕЖИМ ПОДСКАЗОК И ЗВУК
+// ═══════════════════════════════════════════════════════════════════
+
+const MODES = ['normal', 'hints', 'premium'];
+const MODE_LABEL = { normal: '◇', hints: '◈', premium: '◆' };
+const MODE_NAME = { normal: 'Без подсказок', hints: 'Подсказки', premium: 'Подсветка пар' };
+
+function updateModeBtn() {
+  $modeBtn.textContent = MODE_LABEL[gameMode];
+  $modeBtn.className = 'tool ' + (gameMode === 'normal' ? '' : gameMode);
+  $modeBtn.title = 'Режим: ' + MODE_NAME[gameMode];
+}
+function toggleMode() {
+  gameMode = MODES[(MODES.indexOf(gameMode) + 1) % MODES.length];
+  save(KEY.mode, gameMode);
+  updateModeBtn();
+  showToast(MODE_NAME[gameMode]);
+  P.haptic('select');
+  render();
+}
+
+function updateSoundBtn() {
+  $soundBtn.textContent = soundOn ? '🔊' : '🔇';
+  $soundBtn.title = soundOn ? 'Звук включён' : 'Звук выключен';
+}
+function toggleSound() {
+  soundOn = !soundOn;
+  saveSynced(KEY.sound, soundOn ? '1' : '0');
+  updateSoundBtn();
+  showToast(soundOn ? 'Звук включён' : 'Звук выключен');
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  ЗАПУСК
+// ═══════════════════════════════════════════════════════════════════
+
+$grid.addEventListener('click', function (e) {
+  const el = e.target.closest('.cell');
+  if (el && el.dataset.pos !== undefined) handleClick(+el.dataset.pos);
+});
+$addBtn.addEventListener('click', handleAdd);
+$shuffleBtn.addEventListener('click', shuffle);
+$adBtn.addEventListener('click', function () { watchAd(function () { evaluateState(); }); });
+$modeBtn.addEventListener('click', toggleMode);
+$soundBtn.addEventListener('click', toggleSound);
+$dailyBtn.addEventListener('click', askDaily);
+$('helpBtn').addEventListener('click', showTutorial);
+$('resetBtn').addEventListener('click', askReset);
+$('tutorialStart').addEventListener('click', function () { closeModal('tutorial'); markTutorialDone(); });
+$('confirmNo').addEventListener('click', function () { closeModal('confirm'); });
+$('confirmYes').addEventListener('click', function () {
+  const cb = confirmCb;
+  confirmCb = null;
+  closeModal('confirm');
+  if (cb) cb();
+});
+$('resultNew').addEventListener('click', newGame);
+$('resultShare').addEventListener('click', shareResult);
+$('resultAd').addEventListener('click', continueAfterAd);
+
+P.init();
+P.onAdsReady(updateStats);
+updateModeBtn();
+updateSoundBtn();
+updateDailyBtn();
+
+if (restore()) {
+  render();
+  setMsg('info', 'С возвращением! Продолжаем партию.');
+  startTimer();
+  evaluateState();
+} else {
+  newGame();
+}
+
+// Подтягиваем рекорд и настройки из облака Telegram, затем решаем про обучение
+P.cloudGet([KEY.high, KEY.tutorial, KEY.daily, KEY.sound]).then(function (v) {
+  const cloudHigh = parseInt(v[KEY.high] || '0', 10) || 0;
+  if (cloudHigh > highScore) { highScore = cloudHigh; save(KEY.high, highScore); }
+  else if (highScore > cloudHigh) P.cloudSet(KEY.high, highScore);
+  if (v[KEY.tutorial] === '1') save(KEY.tutorial, '1');
+  if (v[KEY.daily] && v[KEY.daily] > load(KEY.daily, '')) save(KEY.daily, v[KEY.daily]);
+  if (v[KEY.sound] === '0' || v[KEY.sound] === '1') {
+    soundOn = v[KEY.sound] === '1';
+    save(KEY.sound, v[KEY.sound]);
+    updateSoundBtn();
+  }
+  updateStats();
+  updateDailyBtn();
+  if (load(KEY.tutorial, '0') !== '1') showTutorial();
+});
+
+})();

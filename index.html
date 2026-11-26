@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Цифровая цепочка</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div class="stats">
+      <div class="stat"><span>Очки</span><b id="scoreDisplay">0</b></div>
+      <div class="stat"><span>Рекорд</span><b id="highDisplay">0</b></div>
+      <div class="stat"><span>Цифр</span><b id="cellDisplay">0</b></div>
+      <div class="stat"><span>В пуле</span><b id="poolDisplay">0</b></div>
+      <div class="stat"><span>Время</span><b id="timeDisplay">00:00</b></div>
+    </div>
+    <div class="tools">
+      <button id="dailyBtn" class="tool" title="Ежедневное задание" aria-label="Ежедневное задание">📅</button>
+      <button id="modeBtn" class="tool" title="Режим" aria-label="Режим подсказок">◇</button>
+      <button id="soundBtn" class="tool" title="Звук" aria-label="Звук">🔊</button>
+      <button id="helpBtn" class="tool" title="Правила" aria-label="Правила">?</button>
+      <button id="resetBtn" class="tool" title="Новая игра" aria-label="Новая игра">⟳</button>
+    </div>
+  </header>
+
+  <div id="dailyBadge" class="hidden">📅 Задание дня</div>
+  <div id="statusBar"></div>
+  <div id="noMovesBanner" class="hidden">
+    <b>⛔ Ходов нет</b>
+    <small>Добавьте цифры или перемешайте поле</small>
+  </div>
+
+  <main id="board">
+    <div id="grid"></div>
+    <div id="iteration-overlay"><b>✦ Новая итерация ✦</b></div>
+  </main>
+
+  <div id="message"></div>
+
+  <footer id="controls">
+    <button id="shuffleBtn" class="ctrl" aria-label="Перемешать">🔀 <span id="shuffleDisplay">0</span></button>
+    <button id="addBtn" class="ctrl primary">+ Добавить</button>
+    <button id="adBtn" class="ctrl hidden" aria-label="Посмотреть рекламу за 3 перемешивания">🎬 +3🔀</button>
+  </footer>
+
+  <div id="toast" class="toast hidden"></div>
+</div>
+
+<!-- Правила -->
+<div id="tutorial" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="sheet">
+    <h2 id="tutorialTitle">Как играть</h2>
+    <ul>
+      <li>Убирайте пары <b>соседних</b> цифр.</li>
+      <li>Пара подходит, если цифры <b>одинаковые</b> или дают <b>в сумме 10</b>.</li>
+      <li>Соседние — без цифр между ними в строке, в столбце или через перенос строки.</li>
+      <li>Нет ходов — жмите «+ Добавить». Пул чисел ограничен.</li>
+      <li>🔀 перемешивает оставшиеся цифры.</li>
+      <li>Очистите поле полностью, чтобы победить.</li>
+    </ul>
+    <button id="tutorialStart" class="btn primary">Играть</button>
+  </div>
+</div>
+
+<!-- Подтверждение -->
+<div id="confirm" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="sheet">
+    <h2 id="confirmTitle">Начать заново?</h2>
+    <p id="confirmText">Текущий прогресс будет потерян.</p>
+    <div class="row">
+      <button id="confirmNo" class="btn">Отмена</button>
+      <button id="confirmYes" class="btn danger">Да</button>
+    </div>
+  </div>
+</div>
+
+<!-- Итог партии -->
+<div id="result" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="sheet">
+    <h2 id="resultTitle">🎉 Победа!</h2>
+    <p id="resultText"></p>
+    <dl class="summary">
+      <div><dt>Очки</dt><dd id="resultScore">0</dd></div>
+      <div><dt>Время</dt><dd id="resultTime">00:00</dd></div>
+      <div><dt>Ходы</dt><dd id="resultMoves">0</dd></div>
+    </dl>
+    <p id="resultRecord" class="record hidden">🏆 Новый рекорд!</p>
+    <button id="resultAd" class="btn accent hidden">🎬 Реклама → +3🔀 и продолжить</button>
+    <div class="row">
+      <button id="resultShare" class="btn hidden">Поделиться</button>
+      <button id="resultNew" class="btn primary">Новая игра</button>
+    </div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="platform.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
