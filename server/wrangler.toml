@@ -6,6 +6,10 @@ workers_dev = true
 [vars]
 # Откуда разрешены запросы (адрес Mini App). localhost разрешён всегда.
 ALLOWED_ORIGINS = "https://10ms88.github.io"
+# Адрес игры для кнопки «Играть» в ответах бота
+APP_URL = "https://10ms88.github.io/digitalchain/"
+# Telegram id разработчика: сюда пересылаются обращения /paysupport, доступны /refund и /purchases
+ADMIN_CHAT_ID = "1131662063"
 
 [[d1_databases]]
 binding = "DB"
@@ -13,5 +17,5 @@ database_name = "digitalchain"
 # Подставьте id из вывода `npx wrangler d1 create digitalchain`
 database_id = "7c9dd750-89b6-4a9c-8e64-e001712c02b8"
 
-# Секрет BOT_TOKEN задаётся командой `npx wrangler secret put BOT_TOKEN`
+# Секреты BOT_TOKEN и WEBHOOK_SECRET задаются командой `npx wrangler secret put <ИМЯ>`
 # (локально — в файле .dev.vars, он не попадает в git).

@@ -143,6 +143,21 @@ function showRewarded() {
   return Promise.race([ad, timeout]);
 }
 
+// ─── Оплата Telegram Stars ──────────────────────────────────────────
+const fakePay = /[?&]fakepay=1\b/.test(location.search) && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+
+function canPay() { return fakePay || (can('6.1') && typeof tg.openInvoice === 'function'); }
+
+/** Promise<'paid' | 'cancelled' | 'failed' | 'pending'> */
+function openInvoice(link) {
+  if (fakePay) return new Promise(function (r) { setTimeout(function () { r('paid'); }, 600); });
+  if (!canPay()) return Promise.resolve('failed');
+  return new Promise(function (resolve) {
+    try { tg.openInvoice(link, function (status) { resolve(status || 'failed'); }); }
+    catch (e) { resolve('failed'); }
+  });
+}
+
 // ─── Инициализация ──────────────────────────────────────────────────
 function init() {
   if (inTelegram) {
@@ -170,5 +185,7 @@ window.Platform = {
   adsAvailable: adsAvailable,
   showRewarded: showRewarded,
   onAdsReady: function (fn) { adsReadyCb = fn; },
+  canPay: canPay,
+  openInvoice: openInvoice,
 };
 })();

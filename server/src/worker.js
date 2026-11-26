@@ -1,10 +1,13 @@
-// Сервер таблицы лидеров «Цифровой цепочки» (Cloudflare Worker + D1).
+// Сервер «Цифровой цепочки» (Cloudflare Worker + D1): таблица лидеров и покупки за Telegram Stars.
 //
 // GET  /api/leaderboard?board=classic|daily&day=YYYY-MM-DD  — топ и место игрока
 // POST /api/score  { score, seconds, moves, won, daily, day } — сохранить результат
+// GET  /api/packs, POST /api/invoice, POST /api/claim, POST /tg/webhook — магазин (см. shop.js)
 //
 // Игрок определяется по Telegram initData из заголовка «Authorization: tma <initData>».
 // Подпись проверяется секретом BOT_TOKEN, поэтому подделать чужого игрока нельзя.
+
+import { getPacks, postInvoice, postClaim, handleWebhook } from './shop.js';
 
 const TOP_LIMIT = 50;
 const AUTH_MAX_AGE = 24 * 60 * 60; // initData старше суток не принимаем
@@ -26,6 +29,14 @@ export default {
         res = await getLeaderboard(url, request, env);
       } else if (url.pathname === '/api/score' && request.method === 'POST') {
         res = await postScore(request, env);
+      } else if (url.pathname === '/api/packs' && request.method === 'GET') {
+        res = getPacks(env);
+      } else if (url.pathname === '/api/invoice' && request.method === 'POST') {
+        res = await postInvoice(request, env, authUser);
+      } else if (url.pathname === '/api/claim' && request.method === 'POST') {
+        res = await postClaim(request, env, authUser);
+      } else if (url.pathname === '/tg/webhook' && request.method === 'POST') {
+        return await handleWebhook(request, env);
       } else if (url.pathname === '/' || url.pathname === '/health') {
         res = json({ ok: true });
       } else {
