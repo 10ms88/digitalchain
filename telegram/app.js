@@ -108,6 +108,32 @@ if (['normal', 'hints', 'premium'].indexOf(gameMode) < 0) gameMode = 'normal';
 let timerInterval = null;
 let toastTimer = null;
 
+// Иконки (stroke, 24×24) — вставляются в элементы с data-icon
+const ICON_PATHS = {
+  calendar: '<rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.9"/><path d="M12 17.2h.01"/>',
+  restart: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4v4.5H8"/>',
+  sound: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.3 6.3a8 8 0 0 1 0 11.4"/>',
+  mute: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
+  hintsOff: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.9V16h5v-.2c0-.8.4-1.5 1-1.9A6 6 0 0 0 12 3z"/>',
+  hints: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.9V16h5v-.2c0-.8.4-1.5 1-1.9A6 6 0 0 0 12 3z" fill="currentColor" fill-opacity=".25"/>',
+  premium: '<path d="M12 3l2.2 5.2L20 9l-4.3 3.9L17 19l-5-3-5 3 1.3-6.1L4 9l5.8-.8z" fill="currentColor" fill-opacity=".3"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+  layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+  shuffle: '<path d="M3 6h3.5c2 0 3.2.9 4.3 2.6l2.4 3.8c1.1 1.7 2.3 2.6 4.3 2.6H21"/><path d="M3 18h3.5c1.6 0 2.7-.6 3.6-1.7M14 7.7c.9-1.1 2-1.7 3.5-1.7H21"/><path d="M18.5 3.5L21 6l-2.5 2.5M18.5 12.5L21 15l-2.5 2.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  play: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.2v5.6l4.6-2.8z" fill="currentColor"/>',
+};
+function icon(name) {
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    (ICON_PATHS[name] || '') + '</svg>';
+}
+function setIcon(el, name) { el.innerHTML = icon(name); }
+document.querySelectorAll('[data-icon]').forEach(function (el) {
+  el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon));
+});
+
 const $ = function (id) { return document.getElementById(id); };
 const $grid = $('grid');
 const $msg = $('message');
@@ -389,12 +415,38 @@ function updateStats() {
   $('poolDisplay').textContent = pool.length;
   $('timeDisplay').textContent = formatTime(seconds);
   $('shuffleDisplay').textContent = shufflePoints;
+  $('addCount').textContent = pool.length;
+  const ads = P.adsAvailable();
+  $shuffleBtn.classList.toggle('hidden', shufflePoints <= 0 && !ads);
   $shuffleBtn.disabled = shufflePoints <= 0 || !active;
   $addBtn.disabled = pool.length === 0 || !active;
-  $adBtn.classList.toggle('hidden', !P.adsAvailable());
+  $adBtn.classList.toggle('hidden', !ads);
   $adBtn.disabled = !active;
   $dailyBadge.classList.toggle('hidden', !dailyMode);
-  if (dailyMode) $dailyBadge.textContent = '📅 Задание дня · ' + dailyKey;
+  if (dailyMode) $dailyBadge.textContent = 'Задание дня · ' + dailyKey.split('-').reverse().slice(0, 2).join('.');
+  const $combo = $('comboBadge');
+  $combo.classList.toggle('hidden', combo < 2 || !active);
+  $combo.textContent = '×' + combo;
+}
+
+/** Всплывающие «+N» над убранной парой. */
+function floatScore(rects, text) {
+  const board = $('board');
+  const b = board.getBoundingClientRect();
+  if (!rects.length) return;
+  const x = rects.reduce(function (s, r) { return s + r.left + r.width / 2; }, 0) / rects.length;
+  const y = rects.reduce(function (s, r) { return s + r.top + r.height / 2; }, 0) / rects.length;
+  const el = document.createElement('div');
+  el.className = 'score-float';
+  el.textContent = text;
+  el.style.left = (x - b.left) + 'px';
+  el.style.top = (y - b.top + board.scrollTop) + 'px';
+  board.appendChild(el);
+  setTimeout(function () { el.remove(); }, 950);
+  const s = $('scoreDisplay');
+  s.classList.remove('bump');
+  void s.offsetWidth;
+  s.classList.add('bump');
 }
 
 function showToast(text) {
@@ -475,9 +527,10 @@ function removePair(pA, pB) {
   animating = true;
   const dA = cells[pA].digit;
   const dB = cells[pB].digit;
+  const rects = [];
   [pA, pB].forEach(function (p) {
     const el = cellEl(p);
-    if (el) el.classList.add('removing');
+    if (el) { rects.push(el.getBoundingClientRect()); el.classList.add('removing'); }
   });
   selPos = null;
 
@@ -490,6 +543,7 @@ function removePair(pA, pB) {
     score += gained;
     animating = false;
     fx('match');
+    floatScore(rects, '+' + gained);
 
     if (countNonEmpty() === 0) { win(); return; }
 
@@ -545,7 +599,8 @@ function lose() {
 }
 
 function showResult(won, record) {
-  $('resultTitle').textContent = won ? (dailyMode ? '🎉 Задание дня выполнено!' : '🎉 Победа!') : '💔 Игра окончена';
+  $('resultEmoji').textContent = won ? (dailyMode ? '🏅' : '🎉') : '🧩';
+  $('resultTitle').textContent = won ? (dailyMode ? 'Задание дня выполнено!' : 'Победа!') : 'Игра окончена';
   $('resultText').textContent = won
     ? 'Все цифры убраны.'
     : 'Ходов и чисел в пуле больше нет. Осталось цифр: ' + countNonEmpty() + '.';
@@ -718,7 +773,7 @@ function askDaily() {
 
 function updateDailyBtn() {
   const done = load(KEY.daily, '') === todayKey();
-  $dailyBtn.textContent = done ? '✅' : '📅';
+  $dailyBtn.classList.toggle('done', done);
   $dailyBtn.title = done ? 'Задание дня выполнено' : 'Задание дня';
 }
 
@@ -766,12 +821,12 @@ function markTutorialDone() { saveSynced(KEY.tutorial, '1'); }
 // ═══════════════════════════════════════════════════════════════════
 
 const MODES = ['normal', 'hints', 'premium'];
-const MODE_LABEL = { normal: '◇', hints: '◈', premium: '◆' };
+const MODE_ICON = { normal: 'hintsOff', hints: 'hints', premium: 'premium' };
 const MODE_NAME = { normal: 'Без подсказок', hints: 'Подсказки', premium: 'Подсветка пар' };
 
 function updateModeBtn() {
-  $modeBtn.textContent = MODE_LABEL[gameMode];
-  $modeBtn.className = 'tool ' + (gameMode === 'normal' ? '' : gameMode);
+  setIcon($modeBtn, MODE_ICON[gameMode]);
+  $modeBtn.classList.toggle('on', gameMode !== 'normal');
   $modeBtn.title = 'Режим: ' + MODE_NAME[gameMode];
 }
 function toggleMode() {
@@ -784,7 +839,7 @@ function toggleMode() {
 }
 
 function updateSoundBtn() {
-  $soundBtn.textContent = soundOn ? '🔊' : '🔇';
+  setIcon($soundBtn, soundOn ? 'sound' : 'mute');
   $soundBtn.title = soundOn ? 'Звук включён' : 'Звук выключен';
 }
 function toggleSound() {
