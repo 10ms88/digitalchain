@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "build": "node -e \"require('fs').cpSync('index.html','www/index.html');try{require('fs').cpSync('src','www/src',{recursive:true})}catch(e){}\" && echo Build OK",
+    "tg:dev": "node telegram/dev-server.js",
     "cap:sync": "npm run build && npx cap sync",
     "cap:add:android": "npx cap add android",
     "cap:open:android": "npx cap open android",
