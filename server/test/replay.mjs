@@ -1,10 +1,10 @@
-// Проверка серверного проигрывания записей задания дня: решатель игры (telegram/solver.js)
+// Проверка серверного проигрывания записей задания дня: тестовый решатель (solver.cjs)
 // находит победу, запись его ходов должна проигрываться сервером (src/game.js) до победы.
 import { createRequire } from 'node:module';
 import { dailySetup, replayDaily } from '../src/game.js';
 
 const require = createRequire(import.meta.url);
-const Solver = require('../../telegram/solver.js');
+const Solver = require('./solver.cjs');
 
 let failed = 0;
 function check(name, cond, extra) {

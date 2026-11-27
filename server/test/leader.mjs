@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { dailySetup } from '../src/game.js';
 
 const require = createRequire(import.meta.url);
-const Solver = require('../../telegram/solver.js');
+const Solver = require('./solver.cjs');
 const BASE = process.env.API || 'http://localhost:8787';
 const vars = readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8');
 const token = /BOT_TOKEN\s*=\s*"?([^"\n]+)"?/.exec(vars)[1];

@@ -14,19 +14,14 @@ export const PACKS = {
   s5:   { kind: 'shuffles',  amount: 5,  stars: 15, title: '5 перемешиваний' },
   s15:  { kind: 'shuffles',  amount: 15, stars: 35, title: '15 перемешиваний' },
   s40:  { kind: 'shuffles',  amount: 40, stars: 75, title: '40 перемешиваний' },
-  h5:   { kind: 'hints',     amount: 5,  stars: 10, title: '5 подсказок' },
-  h20:  { kind: 'hints',     amount: 20, stars: 30, title: '20 подсказок' },
-  sol1: { kind: 'solutions', amount: 1,  stars: 40, title: 'Решение партии' },
   lead: { kind: 'leader',    amount: 1,  stars: 25, title: 'Ходы лидера дня' },
 };
 
 const KIND_TEXT = {
   shuffles: (n) => '🔀 × ' + n + ' для игры «Цифровая цепочка». Перемешивания не сгорают и копятся между партиями.',
-  hints: (n) => '💡 × ' + n + ': каждая подсказка показывает лучший следующий ход по алгоритму прохождения. Не сгорают.',
-  solutions: () => '🧭 Решение партии: игра ведёт вас ход за ходом до конца партии. Включается в любой момент.',
   leader: () => '🏆 Победная партия лидера задания дня — ход за ходом. Пройдите задание так же, как лидер.',
 };
-const KIND_EMOJI = { shuffles: '🔀', hints: '💡', solutions: '🧭', leader: '🏆' };
+const KIND_EMOJI = { shuffles: '🔀', leader: '🏆' };
 
 export function getPacks() {
   return json({
@@ -80,7 +75,7 @@ export async function postClaim(request, env, authUser) {
      WHERE user_id = ?2 AND status = 'paid' AND claimed_at IS NULL
      RETURNING pack, shuffles AS amount`
   ).bind(Date.now(), user.id).all();
-  const out = { shuffles: 0, hints: 0, solutions: 0, purchases: results.length };
+  const out = { shuffles: 0, purchases: results.length };
   for (const row of results) {
     const kind = (PACKS[row.pack] && PACKS[row.pack].kind) || 'shuffles';
     if (kind in out) out[kind] += row.amount;
@@ -141,8 +136,6 @@ async function onPaid(env, message) {
     chat_id: message.chat.id,
     text: kind === 'leader'
       ? 'Спасибо за покупку! 🏆 Ходы лидера открыты — откройте задание дня в игре.'
-      : kind === 'solutions'
-      ? 'Спасибо за покупку! 🧭 Решение партии уже ждёт вас в игре.'
       : 'Спасибо за покупку! +' + row.shuffles + ' ' + KIND_EMOJI[kind] + ' уже ждут вас в игре.',
     reply_markup: playKeyboard(env),
   }).catch((e) => console.error(e));

@@ -59,7 +59,7 @@ const uid = 5000 + Math.floor(Math.random() * 1e6);
 const me = initDataFor({ id: uid, first_name: 'Покупатель' });
 
 let r = await api('/api/packs');
-check('packs listed', r.status === 200 && r.data.packs.length >= 6 && r.data.packs.some((p) => p.kind === 'hints'), r);
+check('packs listed', r.status === 200 && r.data.packs.length >= 3 && r.data.packs.every((p) => p.kind === 'shuffles' || p.kind === 'leader'), r);
 
 r = await api('/api/invoice', null, { pack: 's5' });
 check('invoice needs auth', r.status === 401, r);
@@ -104,16 +104,8 @@ check('paid invoice cannot be paid again', last('answerPreCheckoutQuery').payloa
 await hook({ update_id: 8, message: { message_id: 11, chat: { id: uid }, from: { id: uid }, text: '/paysupport' } });
 check('/paysupport answered', /проблем/i.test(last('sendMessage').payload.text));
 
-// подсказки: покупка h5 → claim выдаёт hints: 5, а не shuffles
 r = await api('/api/invoice', me, { pack: 'h5' });
-const hintId = r.data.id;
-check('hint invoice priced 10', last('createInvoiceLink').payload.prices[0].amount === 10, last('createInvoiceLink'));
-await hook({ update_id: 9, pre_checkout_query: { id: 'q5', from: { id: uid }, currency: 'XTR', total_amount: 10, invoice_payload: hintId } });
-await hook({ update_id: 10, message: { message_id: 12, chat: { id: uid }, from: { id: uid },
-  successful_payment: { currency: 'XTR', total_amount: 10, invoice_payload: hintId, telegram_payment_charge_id: 'chh_' + uid } } });
-check('hint thank-you mentions 💡', /💡/.test(last('sendMessage').payload.text), last('sendMessage'));
-r = await api('/api/claim', me, {});
-check('claim gives 5 hints, 0 shuffles', r.data.hints === 5 && r.data.shuffles === 0 && r.data.solutions === 0, r);
+check('hint packs no longer sold', r.status === 400, r);
 
 mock.close();
 process.exitCode = failed ? 1 : 0;
