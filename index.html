@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>Цифровая цепочка</title>
+<title>Digital Chain</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -12,35 +12,35 @@
 <div id="app">
   <nav id="toolbar">
     <div class="group">
-      <button id="dailyBtn" class="icon-btn" data-icon="calendar" aria-label="Задание дня"></button>
-      <button id="modeBtn" class="icon-btn" aria-label="Подсказки"></button>
-      <button id="leaderBtn" class="icon-btn hidden" data-icon="trophy" aria-label="Таблица лидеров"></button>
-      <button id="shopBtn" class="icon-btn hidden" data-icon="star" aria-label="Магазин"></button>
+      <button id="dailyBtn" class="icon-btn" data-icon="calendar" aria-label="Daily challenge"></button>
+      <button id="modeBtn" class="icon-btn" aria-label="Pair hints"></button>
+      <button id="leaderBtn" class="icon-btn hidden" data-icon="trophy" aria-label="Leaderboard"></button>
+      <button id="shopBtn" class="icon-btn hidden" data-icon="star" aria-label="Shop"></button>
     </div>
     <div id="dailyBadge" class="daily-pill hidden"></div>
     <div class="group">
-      <button id="soundBtn" class="icon-btn" aria-label="Звук"></button>
-      <button id="helpBtn" class="icon-btn" data-icon="help" aria-label="Правила"></button>
-      <button id="resetBtn" class="icon-btn" data-icon="restart" aria-label="Новая игра"></button>
+      <button id="soundBtn" class="icon-btn" aria-label="Sound"></button>
+      <button id="helpBtn" class="icon-btn" data-icon="help" aria-label="Rules"></button>
+      <button id="resetBtn" class="icon-btn" data-icon="restart" aria-label="New game"></button>
     </div>
   </nav>
 
   <section id="hero">
     <div class="score-block">
-      <span class="label">Очки</span>
+      <span class="label">Score</span>
       <div class="score-line">
         <b id="scoreDisplay">0</b>
         <span id="comboBadge" class="combo hidden">×2</span>
       </div>
     </div>
     <div class="best-block">
-      <span class="label">Рекорд</span>
+      <span class="label">Best</span>
       <b id="highDisplay">0</b>
     </div>
     <div class="chips">
-      <span class="chip" title="Время"><i data-icon="clock"></i><b id="timeDisplay">00:00</b></span>
-      <span class="chip" title="Цифр на поле"><i data-icon="grid"></i><b id="cellDisplay">0</b></span>
-      <span class="chip" title="Сколько раз добавляли цифры"><i data-icon="layers"></i><b id="poolDisplay">0</b></span>
+      <span class="chip" title="Time"><i data-icon="clock"></i><b id="timeDisplay">00:00</b></span>
+      <span class="chip" title="Digits on the board"><i data-icon="grid"></i><b id="cellDisplay">0</b></span>
+      <span class="chip" title="Times digits were added"><i data-icon="layers"></i><b id="poolDisplay">0</b></span>
     </div>
   </section>
 
@@ -48,23 +48,23 @@
 
   <main id="board">
     <div id="grid"></div>
-    <div id="iteration-overlay"><span>Новая итерация</span></div>
+    <div id="iteration-overlay"><span>New round</span></div>
     <div id="noMovesBanner" class="hidden">
-      <b>Ходов нет</b>
-      <small>Добавьте цифры или перемешайте поле</small>
+      <b>No moves</b>
+      <small>Add digits or shuffle the board</small>
     </div>
   </main>
 
   <div id="message"></div>
 
   <footer id="controls">
-    <button id="shuffleBtn" class="ctrl" aria-label="Перемешать">
+    <button id="shuffleBtn" class="ctrl" aria-label="Shuffle">
       <i data-icon="shuffle"></i><span id="shuffleDisplay" class="count">0</span>
     </button>
     <button id="addBtn" class="ctrl primary">
-      <i data-icon="plus"></i><span>Добавить</span><span id="addCount" class="count">0</span>
+      <i data-icon="plus"></i><span>Add</span><span id="addCount" class="count">0</span>
     </button>
-    <button id="adBtn" class="ctrl hidden" aria-label="Посмотреть рекламу за 3 перемешивания">
+    <button id="adBtn" class="ctrl hidden" aria-label="Watch an ad for 3 shuffles">
       <i data-icon="play"></i><span class="count">+3</span>
     </button>
   </footer>
@@ -76,21 +76,21 @@
 <div id="tutorial" class="modal hidden" role="dialog" aria-modal="true">
   <div class="sheet">
     <div class="grabber"></div>
-    <h2 id="tutorialTitle">Как играть</h2>
+    <h2 id="tutorialTitle">How to play</h2>
     <div class="demo" aria-hidden="true">
       <span class="tile" style="--h:210">3</span><span class="tile" style="--h:210">7</span>
       <span class="eq">= 10</span>
       <span class="tile" style="--h:120">5</span><span class="tile" style="--h:120">5</span>
-      <span class="eq">пара</span>
+      <span class="eq">pair</span>
     </div>
     <ul>
-      <li>Убирайте пары <b>соседних</b> цифр: <b>одинаковые</b> или <b>в сумме 10</b>.</li>
-      <li>Соседние — без цифр между ними в строке, в столбце или через перенос строки.</li>
-      <li>Нет ходов — жмите «Добавить»: все оставшиеся цифры допишутся в конец поля.</li>
-      <li>За каждую убранную строку — <b>+1 🔀</b>. Перемешивание меняет цифры местами, когда ходов нет.</li>
-      <li>Очистите поле целиком, чтобы победить.</li>
+      <li>Remove pairs of <b>adjacent</b> digits that are <b>equal</b> or <b>add up to 10</b>.</li>
+      <li>Adjacent means no digits between them in a row, in a column, or across a line break.</li>
+      <li>Out of moves? Tap “Add”: all remaining digits are copied to the end of the board.</li>
+      <li>Every cleared row gives <b>+1 🔀</b>. A shuffle rearranges the digits when you are stuck.</li>
+      <li>Clear the whole board to win.</li>
     </ul>
-    <button id="tutorialStart" class="btn primary">Играть</button>
+    <button id="tutorialStart" class="btn primary">Play</button>
   </div>
 </div>
 
@@ -98,11 +98,11 @@
 <div id="confirm" class="modal hidden" role="dialog" aria-modal="true">
   <div class="sheet">
     <div class="grabber"></div>
-    <h2 id="confirmTitle">Начать заново?</h2>
-    <p id="confirmText">Текущий прогресс будет потерян.</p>
+    <h2 id="confirmTitle">Start over?</h2>
+    <p id="confirmText">Your current progress will be lost.</p>
     <div class="row">
-      <button id="confirmNo" class="btn">Отмена</button>
-      <button id="confirmYes" class="btn danger">Да</button>
+      <button id="confirmNo" class="btn">Cancel</button>
+      <button id="confirmYes" class="btn danger">Yes</button>
     </div>
   </div>
 </div>
@@ -112,22 +112,22 @@
   <div class="sheet">
     <div class="grabber"></div>
     <div id="resultEmoji" class="result-emoji">🎉</div>
-    <h2 id="resultTitle">Победа!</h2>
+    <h2 id="resultTitle">You win!</h2>
     <p id="resultText"></p>
     <dl class="summary">
-      <div><dt>Очки</dt><dd id="resultScore">0</dd></div>
-      <div><dt>Время</dt><dd id="resultTime">00:00</dd></div>
-      <div><dt>Ходы</dt><dd id="resultMoves">0</dd></div>
+      <div><dt>Score</dt><dd id="resultScore">0</dd></div>
+      <div><dt>Time</dt><dd id="resultTime">00:00</dd></div>
+      <div><dt>Moves</dt><dd id="resultMoves">0</dd></div>
     </dl>
     <div class="badges">
-      <p id="resultRecord" class="record hidden">Новый рекорд!</p>
+      <p id="resultRecord" class="record hidden">New best!</p>
       <button id="resultRank" class="rank hidden"></button>
     </div>
-    <button id="resultShop" class="btn stars hidden">Купить 🔀 за ⭐ и продолжить</button>
-    <button id="resultAd" class="btn accent hidden">Посмотреть рекламу и продолжить</button>
+    <button id="resultShop" class="btn stars hidden">Buy 🔀 with ⭐ and continue</button>
+    <button id="resultAd" class="btn accent hidden">Watch an ad and continue</button>
     <div class="row">
-      <button id="resultShare" class="btn hidden">Поделиться</button>
-      <button id="resultNew" class="btn primary">Новая игра</button>
+      <button id="resultShare" class="btn hidden">Share</button>
+      <button id="resultNew" class="btn primary">New game</button>
     </div>
   </div>
 </div>
@@ -136,17 +136,17 @@
 <div id="leaders" class="modal hidden" role="dialog" aria-modal="true">
   <div class="sheet sheet-tall">
     <div class="grabber"></div>
-    <h2>Лидеры</h2>
+    <h2>Leaderboard</h2>
     <div class="tabs" role="tablist">
-      <button class="tab active" data-board="classic" role="tab">Всё время</button>
-      <button class="tab" data-board="daily" role="tab">Задание дня</button>
-      <button class="tab" data-board="players" role="tab">Игроки</button>
+      <button class="tab active" data-board="classic" role="tab">All time</button>
+      <button class="tab" data-board="daily" role="tab">Daily</button>
+      <button class="tab" data-board="players" role="tab">Players</button>
     </div>
     <p id="leadersHint" class="leaders-hint"></p>
     <ol id="leadersList" class="leaders"></ol>
     <div id="leadersMe" class="leaders-me hidden"></div>
     <div id="leaderOffer" class="leader-offer hidden"></div>
-    <button id="leadersClose" class="btn">Закрыть</button>
+    <button id="leadersClose" class="btn">Close</button>
   </div>
 </div>
 
@@ -154,11 +154,11 @@
 <div id="shop" class="modal hidden" role="dialog" aria-modal="true">
   <div class="sheet">
     <div class="grabber"></div>
-    <h2>Магазин</h2>
-    <p>Оплата звёздами Telegram. Купленное не сгорает и копится между партиями.</p>
+    <h2>Shop</h2>
+    <p>Pay with Telegram Stars. Purchases never expire and carry over between games.</p>
     <div id="shopPacks" class="packs"></div>
     <p id="shopStatus" class="shop-status"></p>
-    <button id="shopClose" class="btn">Закрыть</button>
+    <button id="shopClose" class="btn">Close</button>
   </div>
 </div>
 
