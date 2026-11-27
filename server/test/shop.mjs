@@ -102,7 +102,7 @@ await hook({ update_id: 7, pre_checkout_query: { id: 'q4', from: { id: uid }, cu
 check('paid invoice cannot be paid again', last('answerPreCheckoutQuery').payload.ok === false);
 
 await hook({ update_id: 8, message: { message_id: 11, chat: { id: uid }, from: { id: uid }, text: '/paysupport' } });
-check('/paysupport answered', /проблем/i.test(last('sendMessage').payload.text));
+check('/paysupport answered', /problem/i.test(last('sendMessage').payload.text));
 
 r = await api('/api/invoice', me, { pack: 'h5' });
 check('hint packs no longer sold', r.status === 400, r);

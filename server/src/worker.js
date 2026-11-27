@@ -260,7 +260,7 @@ function isRecentDay(day) {
 
 function displayName(u) {
   const name = [u.first_name, u.last_name].filter(Boolean).join(' ').trim();
-  return (name || u.username || 'Игрок').slice(0, 40);
+  return (name || u.username || 'Player').slice(0, 40);
 }
 
 function int(v) { return Number.isInteger(v) ? v : null; }

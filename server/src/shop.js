@@ -11,15 +11,15 @@
 // kind — что выдаётся, amount — сколько. В базе количество хранится в колонке shuffles,
 // тип восстанавливается по id пакета, поэтому id пакетов менять нельзя (только добавлять новые).
 export const PACKS = {
-  s5:   { kind: 'shuffles',  amount: 5,  stars: 15, title: '5 перемешиваний' },
-  s15:  { kind: 'shuffles',  amount: 15, stars: 35, title: '15 перемешиваний' },
-  s40:  { kind: 'shuffles',  amount: 40, stars: 75, title: '40 перемешиваний' },
-  lead: { kind: 'leader',    amount: 1,  stars: 25, title: 'Ходы лидера дня' },
+  s5:   { kind: 'shuffles',  amount: 5,  stars: 15, title: '5 shuffles' },
+  s15:  { kind: 'shuffles',  amount: 15, stars: 35, title: '15 shuffles' },
+  s40:  { kind: 'shuffles',  amount: 40, stars: 75, title: '40 shuffles' },
+  lead: { kind: 'leader',    amount: 1,  stars: 25, title: 'Daily leader’s moves' },
 };
 
 const KIND_TEXT = {
-  shuffles: (n) => '🔀 × ' + n + ' для игры «Цифровая цепочка». Перемешивания не сгорают и копятся между партиями.',
-  leader: () => '🏆 Победная партия лидера задания дня — ход за ходом. Пройдите задание так же, как лидер.',
+  shuffles: (n) => '🔀 × ' + n + ' for Digital Chain. Shuffles never expire and carry over between games.',
+  leader: () => '🏆 The daily leader’s winning game, move by move. Complete the challenge the way the leader did.',
 };
 const KIND_EMOJI = { shuffles: '🔀', leader: '🏆' };
 
@@ -112,7 +112,7 @@ async function onPreCheckout(env, q) {
     q.currency === 'XTR' && q.total_amount === row.stars;
   await tg(env, 'answerPreCheckoutQuery', ok
     ? { pre_checkout_query_id: q.id, ok: true }
-    : { pre_checkout_query_id: q.id, ok: false, error_message: 'Счёт устарел. Откройте магазин в игре и попробуйте ещё раз.' });
+    : { pre_checkout_query_id: q.id, ok: false, error_message: 'This invoice has expired. Open the shop in the game and try again.' });
 }
 
 async function onPaid(env, message) {
@@ -135,8 +135,8 @@ async function onPaid(env, message) {
   await tg(env, 'sendMessage', {
     chat_id: message.chat.id,
     text: kind === 'leader'
-      ? 'Спасибо за покупку! 🏆 Ходы лидера открыты — откройте задание дня в игре.'
-      : 'Спасибо за покупку! +' + row.shuffles + ' ' + KIND_EMOJI[kind] + ' уже ждут вас в игре.',
+      ? 'Thanks for your purchase! 🏆 The leader’s moves are unlocked — open the daily challenge in the game.'
+      : 'Thanks for your purchase! +' + row.shuffles + ' ' + KIND_EMOJI[kind] + ' are waiting for you in the game.',
     reply_markup: playKeyboard(env),
   }).catch((e) => console.error(e));
 }
@@ -147,18 +147,17 @@ async function onMessage(env, m) {
   const isAdmin = env.ADMIN_CHAT_ID && String(m.from && m.from.id) === String(env.ADMIN_CHAT_ID);
 
   if (cmd === '/start') {
-    return reply(env, m, '🔢 Цифровая цепочка — убирайте пары соседних цифр: одинаковые или в сумме 10.\n\nНажмите «Играть», чтобы начать.', playKeyboard(env));
+    return reply(env, m, '🔢 Digital Chain — remove pairs of adjacent digits that are equal or add up to 10.\n\nTap “Play” to start.', playKeyboard(env));
   }
   if (cmd === '/terms') {
     return reply(env, m,
-      'Условия покупок\n\n' +
-      '• В игре продаются перемешивания 🔀, подсказки 💡 и решение партии 🧭 за Telegram Stars. Это цифровые товары, они зачисляются сразу после оплаты.\n' +
-      '• Подсказки и решение строит алгоритм по известным будущим цифрам. Перемешивание в расчёт не входит; если путь к победе не найден, подсказка покажет лучший найденный ход.\n' +
-      '• Купленное не сгорает и хранится в вашем аккаунте Telegram.\n' +
-      '• Если покупка не пришла или списание прошло по ошибке, напишите /paysupport — вернём звёзды или зачислим покупку.');
+      'Purchase terms\n\n' +
+      '• The game sells shuffles 🔀 and the daily leader’s moves 🏆 for Telegram Stars. These are digital goods, delivered right after payment.\n' +
+      '• Purchases never expire and are stored in your Telegram account.\n' +
+      '• If a purchase didn’t arrive or you were charged by mistake, send /paysupport — we’ll refund the Stars or deliver the purchase.');
   }
   if (cmd === '/paysupport') {
-    return reply(env, m, 'Опишите проблему с покупкой одним сообщением: что купили и когда. Разработчик получит его и ответит в этом чате.');
+    return reply(env, m, 'Describe the problem with your purchase in one message: what you bought and when. The developer will receive it and reply in this chat.');
   }
   if (isAdmin && cmd === '/refund') {
     // /refund <user_id> <telegram_payment_charge_id>
@@ -193,7 +192,7 @@ async function onMessage(env, m) {
 // ─── Вспомогательное ────────────────────────────────────────────────
 
 function playKeyboard(env) {
-  return env.APP_URL ? { inline_keyboard: [[{ text: '🎮 Играть', web_app: { url: env.APP_URL } }]] } : undefined;
+  return env.APP_URL ? { inline_keyboard: [[{ text: '🎮 Play', web_app: { url: env.APP_URL } }]] } : undefined;
 }
 
 function reply(env, m, text, markup) {

@@ -367,7 +367,7 @@ function render() {
   if (countNonEmpty() === 0) {
     const d = document.createElement('div');
     d.className = 'empty-msg';
-    d.textContent = '🎉 Поле очищено!';
+    d.textContent = '🎉 Board cleared!';
     $grid.appendChild(d);
     updateStatus();
     persist();
@@ -423,14 +423,14 @@ function updateStatus() {
     const ps = partnersOf(selPos);
     span.className = ps.length ? 'ok' : 'bad';
     span.textContent = ps.length
-      ? '✓ Можно в пару: ' + ps.map(function (q) { return cells[q].digit; }).join(', ')
-      : '✗ Для этой цифры пары нет';
+      ? '✓ Can pair with: ' + ps.map(function (q) { return cells[q].digit; }).join(', ')
+      : '✗ No pair for this digit';
   } else {
     const pairs = findAllPairs(6);
     span.className = pairs.length ? 'ok' : 'bad';
     span.textContent = pairs.length
-      ? 'Пары: ' + pairs.slice(0, 5).map(function (x) { return x.dA + '+' + x.dB; }).join(', ') + (pairs.length > 5 ? '…' : '')
-      : '✗ Ходов нет';
+      ? 'Pairs: ' + pairs.slice(0, 5).map(function (x) { return x.dA + '+' + x.dB; }).join(', ') + (pairs.length > 5 ? '…' : '')
+      : '✗ No moves';
   }
   $status.appendChild(span);
 }
@@ -457,7 +457,7 @@ function updateStats() {
   $adBtn.classList.toggle('hidden', !ads);
   $adBtn.disabled = !active;
   $dailyBadge.classList.toggle('hidden', !dailyMode);
-  if (dailyMode) $dailyBadge.textContent = 'Задание дня · ' + dailyKey.split('-').reverse().slice(0, 2).join('.');
+  if (dailyMode) $dailyBadge.textContent = 'Daily · ' + dailyKey.split('-').slice(1).join('/');
   const $combo = $('comboBadge');
   $combo.classList.toggle('hidden', combo < 2 || !active);
   $combo.textContent = '×' + combo;
@@ -524,7 +524,7 @@ function handleClick(pos) {
     selPos = pos;
     fx('select');
     render();
-    setMsg('', 'Выбрана ' + cells[pos].digit + '. Теперь соседнюю цифру.');
+    setMsg('', 'Selected ' + cells[pos].digit + '. Now pick an adjacent digit.');
     return;
   }
   if (selPos === pos) {
@@ -550,8 +550,8 @@ function handleClick(pos) {
       setTimeout(function () { fresh.classList.remove('shake'); }, 350);
     }
     setMsg('bad', notAdj
-      ? '❌ Цифры не соседние — между ними есть другие'
-      : '❌ ' + dA + ' и ' + dB + ' не подходят: нужны одинаковые или сумма 10');
+      ? '❌ Not adjacent — there are digits between them'
+      : '❌ ' + dA + ' and ' + dB + ' don’t match: they must be equal or add up to 10');
     return;
   }
 
@@ -587,8 +587,8 @@ function removePair(pA, pB) {
     if (cleared > 0) shufflePoints += cleared; // награда: +1 🔀 за каждую убранную строку
     render();
     setMsg('ok', cleared > 0
-      ? '✓ ' + (cleared > 1 ? cleared + ' строки убраны' : 'Строка убрана') + '! +' + gained + ' · +' + cleared + ' 🔀'
-      : '✓ ' + dA + ' и ' + dB + ' · +' + gained + (combo > 1 ? ' (серия ×' + combo + ')' : ''));
+      ? '✓ ' + (cleared > 1 ? cleared + ' rows cleared' : 'Row cleared') + '! +' + gained + ' · +' + cleared + ' 🔀'
+      : '✓ ' + dA + ' and ' + dB + ' · +' + gained + (combo > 1 ? ' (combo ×' + combo + ')' : ''));
     evaluateState();
     afterMove({ type: 'pair', a: pA, b: pB });
   }, 400);
@@ -603,7 +603,7 @@ function evaluateState() {
   if (countNonEmpty() === 0) { win(); return; }
   if (hasMoves()) { $noMoves.classList.add('hidden'); return; }
   $noMoves.classList.remove('hidden');
-  setMsg('info', 'Ходов нет — нажмите «Добавить»: оставшиеся цифры допишутся в конец');
+  setMsg('info', 'No moves — tap “Add” to copy the remaining digits to the end');
 }
 
 function finish(won) {
@@ -622,23 +622,23 @@ function win() {
   fx('win');
   if (dailyMode) saveSynced(KEY.daily, dailyKey);
   updateDailyBtn();
-  setMsg('ok', '🎉 Поле очищено!');
+  setMsg('ok', '🎉 Board cleared!');
   showResult(true, record);
 }
 
 function lose() {
   const record = finish(false);
   fx('lose');
-  setMsg('bad', 'Ходов больше нет. Осталось цифр: ' + countNonEmpty());
+  setMsg('bad', 'No more moves. Digits left: ' + countNonEmpty());
   showResult(false, record);
 }
 
 function showResult(won, record) {
   $('resultEmoji').textContent = won ? (dailyMode ? '🏅' : '🎉') : '🧩';
-  $('resultTitle').textContent = won ? (dailyMode ? 'Задание дня выполнено!' : 'Победа!') : 'Игра окончена';
+  $('resultTitle').textContent = won ? (dailyMode ? 'Daily challenge complete!' : 'You win!') : 'Game over';
   $('resultText').textContent = won
-    ? 'Все цифры убраны.'
-    : 'Ходов и чисел в пуле больше нет. Осталось цифр: ' + countNonEmpty() + '.';
+    ? 'All digits removed.'
+    : 'No moves left. Digits left: ' + countNonEmpty() + '.';
   $('resultScore').textContent = score;
   $('resultTime').textContent = formatTime(seconds);
   $('resultMoves').textContent = moves;
@@ -652,10 +652,10 @@ function showResult(won, record) {
 
 function shareResult() {
   const won = $('resultShare').dataset.won === '1';
-  const text = '🔢 Цифровая цепочка' + (dailyMode ? ' · задание дня ' + dailyKey : '') + ': ' +
-    (won ? 'очистил(а) поле' : 'набрал(а)') + ' ' + score + ' очков за ' + formatTime(seconds) + '. Сможешь лучше?';
+  const text = '🔢 Digital Chain' + (dailyMode ? ' · daily ' + dailyKey : '') + ': ' +
+    (won ? 'cleared the board with' : 'scored') + ' ' + score + ' points in ' + formatTime(seconds) + '. Can you beat it?';
   P.share(text).then(function (r) {
-    if (r === 'copied') showToast('Скопировано');
+    if (r === 'copied') showToast('Copied');
   });
 }
 
@@ -667,7 +667,7 @@ function handleAdd() {
   if (!active || animating) return;
   if (cells.length + countNonEmpty() > MAX_CELLS) {
     fx('error');
-    setMsg('info', 'Поле слишком большое — уберите несколько пар или перемешайте 🔀');
+    setMsg('info', 'The board is too big — remove some pairs or shuffle 🔀');
     return;
   }
   moveLog.push('a');
@@ -685,7 +685,7 @@ function handleAdd() {
     animating = false;
     fx('add');
     render();
-    setMsg('info', 'Цифры добавлены (итерация ' + iteration + ')');
+    setMsg('info', 'Digits added (round ' + iteration + ')');
     evaluateState();
     afterMove({ type: 'add' });
     // прокрутить к новым цифрам
@@ -720,7 +720,7 @@ function shuffle(forcedSeed, free) {
   selPos = null;
   fx('shuffle');
   render();
-  setMsg('info', '🔀 Цифры перемешаны');
+  setMsg('info', '🔀 Digits shuffled');
   evaluateState();
   afterMove({ type: 'shuffle' });
 }
@@ -729,15 +729,15 @@ function shuffle(forcedSeed, free) {
 function watchAd(onDone) {
   if (animating) return;
   animating = true;
-  setMsg('info', '⏳ Загружаем рекламу…');
+  setMsg('info', '⏳ Loading ad…');
   P.showRewarded().then(function (ok) {
     animating = false;
     if (ok) {
       shufflePoints += AD_REWARD;
       fx('add');
-      setMsg('ok', '🎬 Спасибо! +' + AD_REWARD + ' 🔀');
+      setMsg('ok', '🎬 Thanks! +' + AD_REWARD + ' 🔀');
     } else {
-      setMsg('bad', 'Реклама сейчас недоступна');
+      setMsg('bad', 'Ads are unavailable right now');
     }
     updateStats();
     persist();
@@ -838,7 +838,7 @@ function submitResult(won, abandoned) {
     if (abandoned || !res || !res.ranks) return;
     const r = wasDaily && res.ranks.daily ? res.ranks.daily : res.ranks.classic;
     if (!r) return;
-    $rank.textContent = (wasDaily ? 'Задание дня: ' : 'Рейтинг: ') + r.rank + '-е место →';
+    $rank.textContent = (wasDaily ? 'Daily: #' : 'Rank: #') + r.rank + ' →';
     $rank.dataset.board = wasDaily ? 'daily' : 'classic';
     $rank.classList.remove('hidden');
   });
@@ -850,12 +850,7 @@ function escapeHtml(s) {
   });
 }
 
-function plural(n, one, few, many) {
-  const m10 = n % 10, m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
-}
+function plural(n, one, many) { return n === 1 ? one : many; }
 
 /** Строка таблицы. r.sub — подпись под именем, r.value — число справа, r.unit — подпись к числу. */
 function leaderRow(r, isMe) {
@@ -864,8 +859,8 @@ function leaderRow(r, isMe) {
   return '<li class="' + (isMe ? 'me' : '') + '">' +
     '<span class="pos">' + (medal || r.rank) + '</span>' +
     '<span class="ava" style="--h:' + ((r.id || 0) * 47 % 360) + '">' + escapeHtml(initial) + '</span>' +
-    '<span class="who"><span>' + escapeHtml(r.name || 'Игрок') +
-      (isMe ? ' <em>· вы</em>' : '') + '</span>' +
+    '<span class="who"><span>' + escapeHtml(r.name || 'Player') +
+      (isMe ? ' <em>· you</em>' : '') + '</span>' +
       '<small>' + escapeHtml(r.sub) + '</small></span>' +
     '<span class="val"><b>' + r.value + '</b>' + (r.unit ? '<small>' + r.unit + '</small>' : '') + '</span></li>';
 }
@@ -874,8 +869,8 @@ function scoreRow(r) { return { rank: r.rank, id: r.id, name: r.name, sub: forma
 function playerRow(r) {
   return {
     rank: r.rank, id: r.id, name: r.name,
-    sub: r.games + ' ' + plural(r.games, 'попытка', 'попытки', 'попыток') + ' · ' + r.wins + ' ' + plural(r.wins, 'победа', 'победы', 'побед'),
-    value: r.moves, unit: plural(r.moves, 'ход', 'хода', 'ходов'),
+    sub: r.games + ' ' + plural(r.games, 'attempt', 'attempts') + ' · ' + r.wins + ' ' + plural(r.wins, 'win', 'wins'),
+    value: r.moves, unit: plural(r.moves, 'move', 'moves'),
   };
 }
 
@@ -885,7 +880,7 @@ function loadLeaders() {
   document.querySelectorAll('#leaders .tab').forEach(function (t) {
     t.classList.toggle('active', t.dataset.board === leadersBoard);
   });
-  $list.innerHTML = '<li class="state">Загрузка…</li>';
+  $list.innerHTML = '<li class="state">Loading…</li>';
   $me.classList.add('hidden');
   $('leaderOffer').classList.add('hidden');
   const req = ++leadersReq;
@@ -894,27 +889,27 @@ function loadLeaders() {
     : '/api/leaderboard' + (leadersBoard === 'daily' ? '?board=daily&day=' + todayKey() : '?board=classic');
   const toRow = players ? playerRow : scoreRow;
   $('leadersHint').textContent = players
-    ? 'Сколько ходов сделал каждый игрок за все попытки'
-    : leadersBoard === 'daily' ? 'Лучший результат в задании дня' : 'Лучший результат за всё время';
+    ? 'Total moves made by each player across all attempts'
+    : leadersBoard === 'daily' ? 'Best result in today’s challenge' : 'Best result of all time';
   api(path).then(function (data) {
     if (req !== leadersReq) return;
     if (!data.top.length) {
-      $list.innerHTML = '<li class="state">Пока никого. Сыграйте первым!</li>';
+      $list.innerHTML = '<li class="state">No one yet. Be the first to play!</li>';
     } else {
       $list.innerHTML = data.top.map(function (r) { return leaderRow(toRow(r), r.id === MY_ID); }).join('');
     }
     if (leadersBoard === 'daily') loadLeaderOffer(req);
     if (data.me && data.me.rank > data.top.length) {
-      const mine = Object.assign({ rank: data.me.rank, id: MY_ID, name: (P.user && P.user.first_name) || 'Вы' }, data.me);
+      const mine = Object.assign({ rank: data.me.rank, id: MY_ID, name: (P.user && P.user.first_name) || 'You' }, data.me);
       $me.innerHTML = '<ol class="leaders">' + leaderRow(toRow(mine), true) + '</ol>';
       $me.classList.remove('hidden');
     } else if (!data.me && !INIT_DATA) {
-      $me.textContent = 'Откройте игру в Telegram, чтобы попасть в рейтинг.';
+      $me.textContent = 'Open the game in Telegram to join the leaderboard.';
       $me.classList.remove('hidden');
     }
   }).catch(function () {
     if (req !== leadersReq) return;
-    $list.innerHTML = '<li class="state">Не удалось загрузить рейтинг. Проверьте интернет.</li>';
+    $list.innerHTML = '<li class="state">Couldn’t load the leaderboard. Check your connection.</li>';
   });
 }
 
@@ -931,19 +926,19 @@ function loadLeaderOffer(req) {
     box.classList.remove('hidden');
     box.className = 'leader-offer';
     if (!d.exists) {
-      box.innerHTML = '<span>🏆 Сегодня задание дня ещё никто не прошёл — станьте лидером!</span>';
+      box.innerHTML = '<span>🏆 No one has completed today’s challenge yet — become the leader!</span>';
     } else if (d.own) {
-      box.innerHTML = '<span>🏆 Вы — лидер дня! Вашу партию могут купить другие игроки.</span>';
+      box.innerHTML = '<span>🏆 You’re today’s leader! Other players can buy your moves.</span>';
     } else if (d.unlocked) {
-      box.innerHTML = '<span>🏆 Лидер: ' + escapeHtml(d.name) + ' · ' + d.score + ' очков</span>' +
-        '<button class="btn primary" id="leaderPlay">Пройти по ходам лидера</button>';
+      box.innerHTML = '<span>🏆 Leader: ' + escapeHtml(d.name) + ' · ' + d.score + ' points</span>' +
+        '<button class="btn primary" id="leaderPlay">Play the leader’s moves</button>';
       $('leaderPlay').addEventListener('click', function () { startLeaderReplay(d.log); });
     } else if (shopAvailable()) {
-      box.innerHTML = '<span>🏆 Лидер: ' + escapeHtml(d.name) + ' · ' + d.score + ' очков за ' + formatTime(d.seconds) + '</span>' +
-        '<button class="btn stars" id="leaderBuy">Купить ходы лидера · ⭐ 25</button>';
+      box.innerHTML = '<span>🏆 Leader: ' + escapeHtml(d.name) + ' · ' + d.score + ' points in ' + formatTime(d.seconds) + '</span>' +
+        '<button class="btn stars" id="leaderBuy">Buy the leader’s moves · ⭐ 25</button>';
       $('leaderBuy').addEventListener('click', buyLeader);
     } else {
-      box.innerHTML = '<span>🏆 Лидер: ' + escapeHtml(d.name) + ' · ' + d.score + ' очков</span>';
+      box.innerHTML = '<span>🏆 Leader: ' + escapeHtml(d.name) + ' · ' + d.score + ' points</span>';
     }
   }).catch(function () { /* без предложения */ });
 }
@@ -953,26 +948,26 @@ function buyLeader() {
   buying = true;
   const day = todayKey();
   const btn = $('leaderBuy');
-  if (btn) { btn.disabled = true; btn.textContent = 'Открываем оплату…'; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Opening payment…'; }
   api('/api/invoice', { pack: 'lead', day: day })
     .then(function (d) { return P.openInvoice(d.link); })
     .then(function (status) {
       if (status !== 'paid' && status !== 'pending') {
-        if (btn) { btn.disabled = false; btn.textContent = status === 'cancelled' ? 'Купить ходы лидера · ⭐ 25' : 'Не удалось оплатить — ещё раз'; }
+        if (btn) { btn.disabled = false; btn.textContent = status === 'cancelled' ? 'Buy the leader’s moves · ⭐ 25' : 'Payment failed — try again'; }
         return;
       }
-      if (btn) btn.textContent = 'Оплата прошла, открываем…';
+      if (btn) btn.textContent = 'Paid, opening…';
       let left = 8;
       const poll = function () {
         return api('/api/leader?day=' + day).then(function (d) {
           if (d.unlocked && d.log !== undefined) { startLeaderReplay(d.log); return; }
           if (left-- > 0) return new Promise(function (res) { setTimeout(res, 1500); }).then(poll);
-          if (btn) btn.textContent = 'Оплачено. Откройте вкладку позже.';
+          if (btn) btn.textContent = 'Paid. Open this tab again later.';
         });
       };
       return poll();
     })
-    .catch(function () { if (btn) { btn.disabled = false; btn.textContent = 'Магазин недоступен'; } })
+    .catch(function () { if (btn) { btn.disabled = false; btn.textContent = 'Shop unavailable'; } })
     .finally(function () { buying = false; });
 }
 
@@ -984,10 +979,10 @@ function startLeaderReplay(log) {
     leaderSteps = steps;
     leaderIdx = 0;
     persist();
-    showToast('🏆 Ходы лидера');
+    showToast('🏆 Leader’s moves');
     showLeaderStep();
   };
-  if (gameInProgress()) askConfirm('Начать задание дня заново?', 'Текущая партия будет потеряна. Задание дня начнётся с начала — по ходам лидера.', 'Начать', go);
+  if (gameInProgress()) askConfirm('Restart the daily challenge?', 'Your current game will be lost. The daily challenge restarts from the beginning, following the leader’s moves.', 'Start', go);
   else { closeAllModals(); go(); }
 }
 
@@ -997,11 +992,11 @@ function showLeaderStep() {
   const n = leaderIdx + 1, total = leaderSteps.length;
   if (t === 'a') {
     $addBtn.classList.add('hint-pulse');
-    setMsg('info', '🏆 Ход ' + n + ' из ' + total + ': нажмите «Добавить»');
+    setMsg('info', '🏆 Move ' + n + ' of ' + total + ': tap “Add”');
   } else if (t[0] === 's') {
     updateStats();
     $shuffleBtn.classList.add('hint-pulse');
-    setMsg('info', '🏆 Ход ' + n + ' из ' + total + ': нажмите 🔀 (бесплатно)');
+    setMsg('info', '🏆 Move ' + n + ' of ' + total + ': tap 🔀 (free)');
   } else {
     const m = /^p(\d+),(\d+)$/.exec(t);
     if (!m) { leaderSteps = null; return; }
@@ -1009,7 +1004,7 @@ function showLeaderStep() {
     selPos = null;
     render();
     const ca = cells[hintShown.a], cb = cells[hintShown.b];
-    setMsg('info', '🏆 Ход ' + n + ' из ' + total + ': уберите ' + (ca ? ca.digit : '?') + ' и ' + (cb ? cb.digit : '?'));
+    setMsg('info', '🏆 Move ' + n + ' of ' + total + ': remove ' + (ca ? ca.digit : '?') + ' and ' + (cb ? cb.digit : '?'));
     const el = cellEl(hintShown.a);
     if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
@@ -1027,7 +1022,7 @@ function followLeader(move) {
   }
   if (!ok) {
     leaderSteps = null;
-    setMsg('info', 'Вы пошли своим путём — подсказки лидера выключены');
+    setMsg('info', 'You went your own way — leader’s moves are off');
     persist();
     return;
   }
@@ -1051,7 +1046,7 @@ let shopResume = false; // открыт из окна проигрыша — п�
 let buying = false;
 
 const KIND_INFO = {
-  shuffles: { title: 'Перемешивания', emoji: '🔀', note: 'Меняют цифры местами, когда ходов нет' },
+  shuffles: { title: 'Shuffles', emoji: '🔀', note: 'Rearrange the digits when you run out of moves' },
 };
 
 function shopAvailable() { return canSubmit() && P.canPay(); }
@@ -1063,12 +1058,12 @@ function setShopStatus(kind, text) {
 }
 
 function balanceText() {
-  return 'У вас: 🔀 ' + totalShuffles();
+  return 'You have: 🔀 ' + totalShuffles();
 }
 
 function renderPacks() {
   const box = $('shopPacks');
-  if (!packsCache) { box.innerHTML = '<div class="pack-state">Загрузка…</div>'; return; }
+  if (!packsCache) { box.innerHTML = '<div class="pack-state">Loading…</div>'; return; }
   let html = '';
   ['shuffles'].forEach(function (kind) {
     const list = packsCache.filter(function (p) { return (p.kind || 'shuffles') === kind; });
@@ -1080,7 +1075,7 @@ function renderPacks() {
       const best = kind === 'shuffles' && i === 1;
       const amount = info.emoji + ' × ' + (p.amount || p.shuffles);
       html += '<button class="pack' + (best ? ' best' : '') + '" data-pack="' + escapeHtml(p.id) + '">' +
-        (best ? '<span class="tag">Выгодно</span>' : '') +
+        (best ? '<span class="tag">Best value</span>' : '') +
         '<span class="amount">' + amount + '</span>' +
         '<span class="price">⭐ ' + p.stars + '</span></button>';
     });
@@ -1104,7 +1099,7 @@ function openShop(resume, focusKind) {
   };
   if (!packsCache) {
     api('/api/packs').then(function (d) { packsCache = d.packs; renderPacks(); focus(); })
-      .catch(function () { $('shopPacks').innerHTML = '<div class="pack-state">Магазин недоступен. Проверьте интернет.</div>'; });
+      .catch(function () { $('shopPacks').innerHTML = '<div class="pack-state">Shop unavailable. Check your connection.</div>'; });
   } else {
     focus();
   }
@@ -1114,29 +1109,29 @@ function buyPack(packId) {
   if (buying) return;
   buying = true;
   $('shopPacks').classList.add('busy');
-  setShopStatus('', 'Открываем оплату…');
+  setShopStatus('', 'Opening payment…');
   api('/api/invoice', { pack: packId })
     .then(function (d) { return P.openInvoice(d.link); })
     .then(function (status) {
       if (status === 'paid' || status === 'pending') {
-        setShopStatus('', 'Оплата прошла, зачисляем…');
+        setShopStatus('', 'Paid, adding to your balance…');
         return claimPurchases(8).then(function (got) {
           if (got.total > 0) {
-            setShopStatus('ok', 'Зачислено: ' + got.text);
+            setShopStatus('ok', 'Added: ' + got.text);
             if (shopResume && !active && got.shuffles > 0) {
               setTimeout(resumeAfterLose, 700);
             } else {
               setTimeout(function () { closeModal('shop'); }, 900);
             }
           } else {
-            setShopStatus('bad', 'Оплата получена, но покупка ещё не пришла. Она зачислится при следующем запуске.');
+            setShopStatus('bad', 'Payment received, but the purchase hasn’t arrived yet. It will be added next time you open the game.');
           }
         });
       }
-      if (status === 'cancelled') setShopStatus('', 'Оплата отменена');
-      else setShopStatus('bad', 'Не удалось оплатить. Попробуйте ещё раз.');
+      if (status === 'cancelled') setShopStatus('', 'Payment cancelled');
+      else setShopStatus('bad', 'Payment failed. Please try again.');
     })
-    .catch(function () { setShopStatus('bad', 'Магазин недоступен. Проверьте интернет.'); })
+    .catch(function () { setShopStatus('bad', 'Shop unavailable. Check your connection.'); })
     .finally(function () { buying = false; $('shopPacks').classList.remove('busy'); });
 }
 
@@ -1218,7 +1213,7 @@ function newGame() {
   cells = [];
   for (const v of NUMBER_POOL) cells.push.apply(cells, numberToCells(v));
   render();
-  setMsg('info', 'Новая игра! Убирайте соседние пары: одинаковые или сумма 10.');
+  setMsg('info', 'New game! Remove adjacent pairs: equal digits or a sum of 10.');
   startTimer();
   evaluateState();
 }
@@ -1231,7 +1226,7 @@ function startDaily() {
   cells = [];
   for (const v of seededShuffle(NUMBER_POOL, seed)) cells.push.apply(cells, numberToCells(v));
   render();
-  setMsg('info', '📅 Задание дня: у всех одинаковое поле. Очистите его целиком!');
+  setMsg('info', '📅 Daily challenge: everyone gets the same board. Clear it completely!');
   startTimer();
   evaluateState();
 }
@@ -1241,21 +1236,21 @@ function gameInProgress() { return active && moves > 0; }
 function askReset() {
   if (animating) return;
   if (!gameInProgress()) { newGame(); return; }
-  askConfirm('Начать заново?', 'Текущая партия будет потеряна.', 'Заново', newGame);
+  askConfirm('Start over?', 'Your current game will be lost.', 'Restart', newGame);
 }
 
 function askDaily() {
   if (animating) return;
   const done = load(KEY.daily, '') === todayKey();
-  const title = done ? 'Сыграть задание дня ещё раз?' : 'Начать задание дня?';
+  const title = done ? 'Play the daily challenge again?' : 'Start the daily challenge?';
   if (!gameInProgress() && !done) { startDaily(); return; }
-  askConfirm(title, gameInProgress() ? 'Текущая партия будет потеряна.' : 'Вы уже выполнили его сегодня.', 'Играть', startDaily);
+  askConfirm(title, gameInProgress() ? 'Your current game will be lost.' : 'You’ve already completed it today.', 'Play', startDaily);
 }
 
 function updateDailyBtn() {
   const done = load(KEY.daily, '') === todayKey();
   $dailyBtn.classList.toggle('done', done);
-  $dailyBtn.title = done ? 'Задание дня выполнено' : 'Задание дня';
+  $dailyBtn.title = done ? 'Daily challenge complete' : 'Daily challenge';
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1292,7 +1287,7 @@ function askConfirm(title, text, okLabel, cb) {
 
 function showTutorial() {
   const name = P.user && P.user.first_name;
-  $('tutorialTitle').textContent = name ? 'Привет, ' + name + '!' : 'Как играть';
+  $('tutorialTitle').textContent = name ? 'Hi, ' + name + '!' : 'How to play';
   openModal('tutorial', markTutorialDone);
 }
 function markTutorialDone() { saveSynced(KEY.tutorial, '1'); }
@@ -1303,12 +1298,12 @@ function markTutorialDone() { saveSynced(KEY.tutorial, '1'); }
 
 const MODES = ['normal', 'hints', 'premium'];
 const MODE_ICON = { normal: 'hintsOff', hints: 'hints', premium: 'premium' };
-const MODE_NAME = { normal: 'Без показа пар', hints: 'Показ пар', premium: 'Подсветка пар' };
+const MODE_NAME = { normal: 'No pair hints', hints: 'Show pairs', premium: 'Highlight pairs' };
 
 function updateModeBtn() {
   setIcon($modeBtn, MODE_ICON[gameMode]);
   $modeBtn.classList.toggle('on', gameMode !== 'normal');
-  $modeBtn.title = 'Режим: ' + MODE_NAME[gameMode];
+  $modeBtn.title = 'Mode: ' + MODE_NAME[gameMode];
 }
 function toggleMode() {
   gameMode = MODES[(MODES.indexOf(gameMode) + 1) % MODES.length];
@@ -1321,13 +1316,13 @@ function toggleMode() {
 
 function updateSoundBtn() {
   setIcon($soundBtn, soundOn ? 'sound' : 'mute');
-  $soundBtn.title = soundOn ? 'Звук включён' : 'Звук выключен';
+  $soundBtn.title = soundOn ? 'Sound on' : 'Sound off';
 }
 function toggleSound() {
   soundOn = !soundOn;
   saveSynced(KEY.sound, soundOn ? '1' : '0');
   updateSoundBtn();
-  showToast(soundOn ? 'Звук включён' : 'Звук выключен');
+  showToast(soundOn ? 'Sound on' : 'Sound off');
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1385,7 +1380,7 @@ updateDailyBtn();
 
 if (restore()) {
   render();
-  setMsg('info', 'С возвращением! Продолжаем партию.');
+  setMsg('info', 'Welcome back! Continuing your game.');
   if (leaderSteps) setTimeout(showLeaderStep, 400);
   startTimer();
   evaluateState();
