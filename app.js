@@ -18,8 +18,6 @@ const KEY = {
   state: 'dc_tg_state',
   pending: 'dc_pending_scores',
   bonus: 'dc_bonus_shuffles',
-  hints: 'dc_hint_credits',
-  solutions: 'dc_solution_credits',
 };
 
 function load(key, def) {
@@ -101,9 +99,6 @@ let combo = 0;
 let shufflePoints = 0;        // 🔀 этой партии (реклама)
 let bonusShuffles = parseInt(load(KEY.bonus, '0'), 10) || 0; // купленные 🔀, не сгорают
 function totalShuffles() { return shufflePoints + bonusShuffles; }
-let hintCredits = parseInt(load(KEY.hints, '0'), 10) || 0;         // купленные 💡
-let solutionCredits = parseInt(load(KEY.solutions, '0'), 10) || 0; // купленные 🧭
-let guided = false; // в этой партии включено «Решение партии»
 let uid = 0;
 let active = true;
 let animating = false;
@@ -137,7 +132,6 @@ const ICON_PATHS = {
   shuffle: '<path d="M3 6h3.5c2 0 3.2.9 4.3 2.6l2.4 3.8c1.1 1.7 2.3 2.6 4.3 2.6H21"/><path d="M3 18h3.5c1.6 0 2.7-.6 3.6-1.7M14 7.7c.9-1.1 2-1.7 3.5-1.7H21"/><path d="M18.5 3.5L21 6l-2.5 2.5M18.5 12.5L21 15l-2.5 2.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   play: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.2v5.6l4.6-2.8z" fill="currentColor"/>',
-  hint: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.9V16h5v-.2c0-.8.4-1.5 1-1.9A6 6 0 0 0 12 3z" fill="currentColor" fill-opacity=".35"/><path d="M12 6.5v3l1.8 1.2"/>',
   star: '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z" fill="currentColor" fill-opacity=".3"/>',
   trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4"/><path d="M12 13v4M8.5 20.5h7M10 17h4v3.5h-4z"/>',
 };
@@ -323,7 +317,7 @@ function persist() {
     cells: cells.map(function (c) { return c ? [c.digit, c.groupId, c.origValue] : 0; }),
     log: moveLog.join(' '), iteration: iteration, moves: moves, seconds: seconds, score: score,
     shufflePoints: shufflePoints, uid: uid, active: active,
-    dailyMode: dailyMode, dailyKey: dailyKey, guided: guided, gid: gameId,
+    dailyMode: dailyMode, dailyKey: dailyKey, gid: gameId,
     leader: leaderSteps ? leaderSteps.join(' ') : '', lidx: leaderIdx,
   };
   try { localStorage.setItem(KEY.state, JSON.stringify(snap)); } catch (e) { /* ignore */ }
@@ -346,7 +340,6 @@ function restore() {
     uid = s.uid | 0;
     dailyMode = !!s.dailyMode;
     dailyKey = s.dailyKey || '';
-    guided = !!s.guided;
     gameId = typeof s.gid === 'string' ? s.gid : newGid();
     leaderSteps = typeof s.leader === 'string' && s.leader ? s.leader.split(' ') : null;
     leaderIdx = s.lidx | 0;
@@ -460,11 +453,6 @@ function updateStats() {
   $shuffleBtn.classList.toggle('hidden', totalShuffles() <= 0 && !ads && !shop && !leaderShuffle);
   $shuffleBtn.disabled = (totalShuffles() <= 0 && !shop && !leaderShuffle) || !active;
   $('shopBtn').classList.toggle('hidden', !shop);
-  const $hint = $('hintBtn');
-  $hint.classList.toggle('hidden', !shop && hintCredits <= 0 && !guided);
-  $hint.classList.toggle('guided', guided);
-  $hint.disabled = !active;
-  $('hintCount').textContent = guided ? '🧭' : hintCredits;
   $addBtn.disabled = !active;
   $adBtn.classList.toggle('hidden', !ads);
   $adBtn.disabled = !active;
@@ -1064,8 +1052,6 @@ let buying = false;
 
 const KIND_INFO = {
   shuffles: { title: 'Перемешивания', emoji: '🔀', note: 'Меняют цифры местами, когда ходов нет' },
-  hints: { title: 'Подсказки', emoji: '💡', note: 'Лучший следующий ход по алгоритму прохождения' },
-  solutions: { title: 'Решение партии', emoji: '🧭', note: 'Игра ведёт вас ход за ходом до конца партии' },
 };
 
 function shopAvailable() { return canSubmit() && P.canPay(); }
@@ -1077,26 +1063,22 @@ function setShopStatus(kind, text) {
 }
 
 function balanceText() {
-  return 'У вас: 🔀 ' + totalShuffles() + ' · 💡 ' + hintCredits + ' · 🧭 ' + solutionCredits;
+  return 'У вас: 🔀 ' + totalShuffles();
 }
 
 function renderPacks() {
   const box = $('shopPacks');
   if (!packsCache) { box.innerHTML = '<div class="pack-state">Загрузка…</div>'; return; }
   let html = '';
-  ['hints', 'solutions', 'shuffles'].forEach(function (kind) {
+  ['shuffles'].forEach(function (kind) {
     const list = packsCache.filter(function (p) { return (p.kind || 'shuffles') === kind; });
     if (!list.length) return;
     const info = KIND_INFO[kind];
     html += '<section class="pack-group" data-kind="' + kind + '"><h3>' + info.emoji + ' ' + info.title +
       '<small>' + info.note + '</small></h3><div class="packs">';
-    if (kind === 'solutions' && solutionCredits > 0 && active && !guided) {
-      html += '<button class="pack use" data-use="solution"><span class="amount">🧭 Включить</span>' +
-        '<span class="price">есть ' + solutionCredits + '</span></button>';
-    }
     list.forEach(function (p, i) {
       const best = kind === 'shuffles' && i === 1;
-      const amount = kind === 'solutions' ? '🧭 1 партия' : info.emoji + ' × ' + (p.amount || p.shuffles);
+      const amount = info.emoji + ' × ' + (p.amount || p.shuffles);
       html += '<button class="pack' + (best ? ' best' : '') + '" data-pack="' + escapeHtml(p.id) + '">' +
         (best ? '<span class="tag">Выгодно</span>' : '') +
         '<span class="amount">' + amount + '</span>' +
@@ -1107,9 +1089,6 @@ function renderPacks() {
   box.innerHTML = html;
   box.querySelectorAll('[data-pack]').forEach(function (b) {
     b.addEventListener('click', function () { buyPack(b.dataset.pack); });
-  });
-  box.querySelectorAll('[data-use="solution"]').forEach(function (b) {
-    b.addEventListener('click', function () { closeModal('shop'); activateGuided(); });
   });
 }
 
@@ -1144,9 +1123,7 @@ function buyPack(packId) {
         return claimPurchases(8).then(function (got) {
           if (got.total > 0) {
             setShopStatus('ok', 'Зачислено: ' + got.text);
-            if (got.solutions > 0 && active && !guided) {
-              setTimeout(function () { closeModal('shop'); activateGuided(); }, 700);
-            } else if (shopResume && !active && got.shuffles > 0) {
+            if (shopResume && !active && got.shuffles > 0) {
               setTimeout(resumeAfterLose, 700);
             } else {
               setTimeout(function () { closeModal('shop'); }, 900);
@@ -1165,18 +1142,16 @@ function buyPack(packId) {
 
 /** Забирает оплаченные покупки с сервера. attempts > 0 — подождать webhook (оплата только что прошла). */
 function claimPurchases(attempts) {
-  const none = { total: 0, shuffles: 0, hints: 0, solutions: 0, text: '' };
+  const none = { total: 0, shuffles: 0, text: '' };
   if (!canSubmit()) return Promise.resolve(none);
   let left = attempts || 0;
   function tryOnce() {
     return api('/api/claim', {}).then(function (d) {
-      const got = { shuffles: d.shuffles | 0, hints: d.hints | 0, solutions: d.solutions | 0 };
-      got.total = got.shuffles + got.hints + got.solutions;
+      const got = { shuffles: d.shuffles | 0 };
+      got.total = got.shuffles;
       if (got.total > 0) {
         const parts = [];
         if (got.shuffles) { bonusShuffles += got.shuffles; saveSynced(KEY.bonus, bonusShuffles); parts.push('+' + got.shuffles + ' 🔀'); }
-        if (got.hints) { hintCredits += got.hints; saveSynced(KEY.hints, hintCredits); parts.push('+' + got.hints + ' 💡'); }
-        if (got.solutions) { solutionCredits += got.solutions; saveSynced(KEY.solutions, solutionCredits); parts.push('+' + got.solutions + ' 🧭'); }
         got.text = parts.join(' ');
         fx('win');
         showToast(got.text);
@@ -1192,63 +1167,10 @@ function claimPurchases(attempts) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-//  ПОДСКАЗКИ 💡 И РЕШЕНИЕ ПАРТИИ 🧭 (алгоритм — solver.js)
+//  ПОДСВЕТКА ХОДА ЛИДЕРА
 // ═══════════════════════════════════════════════════════════════════
 
-const HINT_BUDGET_MS = 2500;
-let solverWorker = null;
-let solveSeq = 0;
-let hintBusy = false;
-let hintShown = null;   // { type: 'pair', a, b } | { type: 'add' }
-let planCache = null;   // { plan, won, key } — план, действительный для позиции key
-
-function boardDigits() { return cells.map(function (c) { return c ? c.digit : 0; }); }
-function positionKey(digits) { return digits.join(''); }
-
-function runSolver() {
-  const input = { cells: boardDigits(), budgetMs: HINT_BUDGET_MS, id: ++solveSeq };
-  if (!solverWorker && typeof Worker === 'function') {
-    try { solverWorker = new Worker('solver.js'); } catch (e) { solverWorker = null; }
-  }
-  if (!solverWorker) return Promise.resolve(window.Solver ? window.Solver.solve(input) : null);
-  return new Promise(function (resolve) {
-    const timer = setTimeout(function () { resolve(null); }, HINT_BUDGET_MS + 4000);
-    solverWorker.onmessage = function (e) {
-      if (e.data && e.data.id === input.id) { clearTimeout(timer); resolve(e.data.result); }
-    };
-    solverWorker.onerror = function () { clearTimeout(timer); resolve(null); };
-    solverWorker.postMessage(input);
-  });
-}
-
-/** План для текущей позиции: из кэша, если игрок шёл по нему, иначе — новый расчёт. */
-function currentPlan() {
-  const key = positionKey(boardDigits());
-  if (planCache && planCache.key === key && planCache.plan.length) return Promise.resolve(planCache);
-  return runSolver().then(function (res) {
-    if (!res) return null;
-    planCache = { plan: res.plan, won: res.won, key: key };
-    return planCache;
-  });
-}
-
-/** Позиция после хода (по правилам solver.js) — чтобы следующий шаг плана брать из кэша. */
-function advancePlanCache(move) {
-  if (!planCache || !window.Solver) return;
-  const head = planCache.plan[0];
-  const same = head && head.type === move.type && (move.type === 'add' || (head.a === move.a && head.b === move.b));
-  if (!same) { planCache = null; return; }
-  planCache.plan = planCache.plan.slice(1);
-  // ключ пересчитаем по фактическому состоянию после хода
-  planCache.key = null;
-  planCache.pending = true;
-}
-function syncPlanKey() {
-  if (planCache && planCache.pending) {
-    planCache.key = positionKey(boardDigits());
-    planCache.pending = false;
-  }
-}
+let hintShown = null;   // { type: 'pair', a, b } — подсвеченная пара (ходы лидера)
 
 function clearHint() {
   hintShown = null;
@@ -1256,65 +1178,10 @@ function clearHint() {
   $shuffleBtn.classList.remove('hint-pulse');
 }
 
-function requestHint() {
-  if (!active || animating || hintBusy) return;
-  if (!guided && hintCredits <= 0) {
-    if (shopAvailable()) openShop(false, 'hints');
-    else setMsg('info', 'Подсказки продаются в магазине Telegram-версии игры');
-    return;
-  }
-  hintBusy = true;
-  $('hintBtn').classList.add('busy');
-  setMsg('info', guided ? '🧭 Считаю следующий ход…' : '💡 Ищу лучший ход…');
-  currentPlan().then(function (pc) {
-    hintBusy = false;
-    $('hintBtn').classList.remove('busy');
-    if (!active) return;
-    if (!pc || !pc.plan.length) {
-      setMsg('bad', totalShuffles() > 0 ? 'Ходов не найдено — перемешайте поле 🔀' : 'Ходов не найдено');
-      return;
-    }
-    if (!guided) { hintCredits--; saveSynced(KEY.hints, hintCredits); }
-    showHint(pc.plan[0], pc.won);
-    updateStats();
-  });
-}
-
-function showHint(move, won) {
-  hintShown = move;
-  selPos = null;
-  render();
-  const tail = won ? ' — путь к победе найден' : ' — лучший найденный ход';
-  if (move.type === 'add') {
-    $addBtn.classList.add('hint-pulse');
-    setMsg('info', (guided ? '🧭' : '💡') + ' Нажмите «Добавить»' + tail);
-  } else {
-    setMsg('info', (guided ? '🧭' : '💡') + ' Уберите ' + cells[move.a].digit + ' и ' + cells[move.b].digit + tail);
-    const el = cellEl(move.a);
-    if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }
-  P.haptic('select');
-}
-
 /** Вызывается после каждого хода игрока. */
 function afterMove(move) {
-  advancePlanCache(move);
   clearHint();
-  syncPlanKey();
   if (leaderSteps) followLeader(move);
-  if (guided && active && !animating) setTimeout(requestHint, 250);
-}
-
-function activateGuided() {
-  if (!active || guided) return;
-  if (solutionCredits <= 0) { openShop(false, 'solutions'); return; }
-  solutionCredits--;
-  saveSynced(KEY.solutions, solutionCredits);
-  guided = true;
-  persist();
-  updateStats();
-  showToast('🧭 Решение включено');
-  requestHint();
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1339,10 +1206,8 @@ function resetState() {
   uid = 0;
   active = true;
   animating = false;
-  guided = false;
   leaderSteps = null;
   leaderIdx = 0;
-  planCache = null;
   clearHint();
 }
 
@@ -1481,7 +1346,6 @@ $shuffleBtn.addEventListener('click', function () {
 });
 $dailyBadge.addEventListener('click', function () { openLeaders('daily'); });
 $('shopBtn').addEventListener('click', function () { openShop(); });
-$('hintBtn').addEventListener('click', requestHint);
 $('shopClose').addEventListener('click', function () {
   closeModal('shop');
   if (shopResume && !active) openModal('result');
@@ -1521,8 +1385,7 @@ updateDailyBtn();
 
 if (restore()) {
   render();
-  setMsg('info', guided ? '🧭 Решение партии включено' : 'С возвращением! Продолжаем партию.');
-  if (guided) setTimeout(requestHint, 400);
+  setMsg('info', 'С возвращением! Продолжаем партию.');
   if (leaderSteps) setTimeout(showLeaderStep, 400);
   startTimer();
   evaluateState();
@@ -1531,9 +1394,7 @@ if (restore()) {
 }
 
 // Подтягиваем рекорд и настройки из облака Telegram, затем решаем про обучение
-P.cloudGet([KEY.high, KEY.tutorial, KEY.daily, KEY.sound, KEY.bonus, KEY.hints, KEY.solutions]).then(function (v) {
-  if (/^\d+$/.test(v[KEY.hints] || '')) { hintCredits = parseInt(v[KEY.hints], 10); save(KEY.hints, hintCredits); }
-  if (/^\d+$/.test(v[KEY.solutions] || '')) { solutionCredits = parseInt(v[KEY.solutions], 10); save(KEY.solutions, solutionCredits); }
+P.cloudGet([KEY.high, KEY.tutorial, KEY.daily, KEY.sound, KEY.bonus]).then(function (v) {
   if (/^\d+$/.test(v[KEY.bonus] || '')) {
     bonusShuffles = parseInt(v[KEY.bonus], 10);
     save(KEY.bonus, bonusShuffles);

@@ -637,9 +637,6 @@ i[data-icon] { display: inline-flex; }
 @keyframes hint-glow { to { transform: scale(1.1); } }
 .ctrl.hint-pulse { animation: hint-btn 0.9s ease-in-out infinite alternate; }
 @keyframes hint-btn { to { box-shadow: 0 0 0 4px #f5a623, 0 8px 20px rgba(245, 166, 35, 0.5); } }
-#hintBtn { color: #e39400; }
-#hintBtn.guided { background: color-mix(in srgb, #f5a623 18%, var(--surface)); }
-#hintBtn.busy svg { animation: spin-pulse 0.8s ease-in-out infinite alternate; }
 @keyframes spin-pulse { to { opacity: 0.3; transform: scale(0.85); } }
 #shopBtn { color: #f59e0b; }
 
